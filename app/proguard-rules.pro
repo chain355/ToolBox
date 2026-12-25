@@ -30,3 +30,37 @@
 # desugar_runtime.dex 在打包阶段注入，R8 阶段仅豁免缺类告警
 -dontwarn j$.**
 -dontwarn java.lang.invoke.**
+
+# 体积庞大的 mtts-sdk-nodesugar.jar 内含 MultiTTS 多引擎适配代码，
+# 仅微软嵌入式 TTS 路径会被使用；其余厂商引擎/可选依赖在打包后本就不存在。
+# 对这些可选引用只豁免“缺失类”告警，不使用全局 -ignorewarnings。
+-dontwarn com.acapelagroup.**
+-dontwarn com.autonavi.jni.tts.**
+-dontwarn com.baidu.**
+-dontwarn com.bytedance.**
+-dontwarn com.cereproc.**
+-dontwarn com.google.**
+-dontwarn com.hankcs.**
+-dontwarn com.iflytek.**
+-dontwarn com.k2fsa.**
+-dontwarn com.qq.**
+-dontwarn com.reecedunn.**
+-dontwarn com.samsung.**
+-dontwarn com.script.**
+-dontwarn com.sogou.**
+-dontwarn com.ss.ugc.**
+-dontwarn com.tencent.**
+-dontwarn com.ttnet.**
+-dontwarn com.vivo.**
+-dontwarn com.xiaomi.**
+-dontwarn java.beans.**
+-dontwarn kotlin.jvm.internal.**
+-dontwarn net.sourceforge.pinyin4j.**
+-dontwarn okio.**
+-dontwarn org.chromium.**
+-dontwarn org.mozilla.**
+-dontwarn org.nobody.multitts.**
+-dontwarn org.yaml.snakeyaml.**
+
+# 许可读取桥接（JNI 符号名对外可见）
+-keep class org.nobody.multitts.tts.jni.SpeexBridge { *; }
