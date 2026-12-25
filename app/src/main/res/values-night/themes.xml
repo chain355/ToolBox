@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.GuangMu" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101012</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:colorAccent">@color/gm_accent</item>
+    </style>
+</resources>

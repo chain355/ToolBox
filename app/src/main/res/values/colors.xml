@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#143A2E</color>
+    <color name="gm_background">#F0F1F2</color>
+    <color name="gm_accent">#F2572B</color>
+</resources>
