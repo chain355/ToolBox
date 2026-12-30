@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.guangmu.duo.ui.GText
+import com.guangmu.duo.shell.ShizukuAccess
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon
 import com.itos.coui.text.CouiTextKind
@@ -668,7 +669,15 @@ fun FilePreviewBox(
     var bitmap by remember(f.key, f.name) { mutableStateOf<Bitmap?>(null) }
     var fit by remember(f.key, f.name) { mutableStateOf(false) }
     LaunchedEffect(f.key, f.name, f.size) {
-        val result = withContext(Dispatchers.IO) { PreviewLoader.load(context.applicationContext, f) }
+        val result = withContext(Dispatchers.IO) {
+            val ctx = context.applicationContext
+            if (f.viaShell) {
+                val staged = ShizukuAccess.stageToLocalBlocking(ctx, f.path, f.size)
+                if (staged != null) PreviewLoader.load(ctx, f.copy(file = staged, uri = null, viaShell = false)) else null
+            } else {
+                PreviewLoader.load(ctx, f)
+            }
+        }
         if (result != null) {
             bitmap = result.bitmap
             fit = result.fit

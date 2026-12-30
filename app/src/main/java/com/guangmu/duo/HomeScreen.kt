@@ -51,6 +51,7 @@ fun HomeScreen(
     onDedupe: () -> Unit,
     onYouTube: () -> Unit,
     onMultiTts: () -> Unit = {},
+    onLargeFiles: () -> Unit = {},
 ) {
     val colors = CouiPageDefaults.themeColors()
     val dark = CouiTheme.isDark
@@ -135,6 +136,7 @@ fun HomeScreen(
             }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 14.dp).padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 CompactCard(
                     modifier = Modifier.weight(1f), onClick = onMultiTts, badge = "TTS", title = "MultiTTS",
@@ -143,7 +145,37 @@ fun HomeScreen(
                     else listOf(Color(0xFF247BA0), Color(0xFF16556F)),
                     icon = { MttsGlyph() },
                 )
+                CompactCard(
+                    modifier = Modifier.weight(1f), onClick = onLargeFiles, badge = "SCAN", title = "大文件",
+                    subtitle = "按大小筛选 · 阈值过滤 · 清理占用",
+                    gradient = if (dark) listOf(Color(0xFF3A2E16), Color(0xFF221A0C))
+                    else listOf(Color(0xFFD98917), Color(0xFFA65E08)),
+                    icon = { LargeFilesGlyph() },
+                )
             }
+    }
+}
+
+@Composable
+private fun LargeFilesGlyph() {
+    androidx.compose.foundation.Canvas(Modifier.size(28.dp)) {
+        val w = size.width; val h = size.height
+        val c = Color(0xFFFFE9C2)
+        drawRoundRect(
+            color = c.copy(alpha = 0.55f),
+            topLeft = androidx.compose.ui.geometry.Offset(w * 0.18f, h * 0.42f),
+            size = androidx.compose.ui.geometry.Size(w * 0.64f, h * 0.44f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(w * 0.10f, w * 0.10f),
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.075f),
+        )
+        val path = androidx.compose.ui.graphics.Path().apply {
+            moveTo(w * 0.34f, h * 0.42f)
+            lineTo(w * 0.34f, h * 0.22f)
+            lineTo(w * 0.52f, h * 0.14f)
+            lineTo(w * 0.72f, h * 0.20f)
+            lineTo(w * 0.72f, h * 0.42f)
+        }
+        drawPath(path, color = c, style = androidx.compose.ui.graphics.drawscope.Stroke(width = w * 0.075f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round))
     }
 }
 

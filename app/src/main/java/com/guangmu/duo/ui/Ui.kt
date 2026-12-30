@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +55,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.itos.coui.backdrop.CouiBackdrop
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.effect.couiButtonFeedback
 import com.itos.coui.icon.Icon
 import com.itos.coui.icons.CouiIcons
@@ -156,6 +160,40 @@ fun rememberPageScrollState(key: String): ScrollState {
     return state
 }
 
+@Composable
+private fun CouiPageTopBar(
+    title: String,
+    onBack: (() -> Unit)?,
+    onTitleLongClick: (() -> Unit)?,
+    actions: @Composable RowScope.() -> Unit,
+) {
+    com.itos.coui.topappbar.TopAppBar(
+        title = {
+            if (onTitleLongClick != null) {
+                Box(
+                    Modifier.combinedClickableCompat(onClick = {}, onLongClick = onTitleLongClick),
+                ) {
+                    Text(text = title, kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(text = title, kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        navigationIcon = {
+            if (onBack != null) {
+                TopAppBarButton(onClick = onBack) {
+                    Icon(
+                        imageVector = CouiIcons.Outlined.Back,
+                        contentDescription = "返回",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+        },
+        actions = actions,
+    )
+}
+
 /** 标准页面骨架：COUI 顶栏（凝光返回按钮）+ 可滚动正文（记忆滚动位置） */
 @Composable
 fun PageScaffold(
@@ -164,47 +202,45 @@ fun PageScaffold(
     actions: @Composable RowScope.() -> Unit = {},
     onTitleLongClick: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
+    floatingBottomBar: (@Composable (CouiBackdrop?) -> Unit)? = null,
     floatingActionButton: (@Composable BoxScope.() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Box(Modifier.fillMaxSize()) {
-        com.itos.coui.layout.Scaffold(
-            floatingActionButton = floatingActionButton,
-            topBar = {
-                com.itos.coui.topappbar.TopAppBar(
-                    title = {
-                        if (onTitleLongClick != null) {
-                            Box(
-                                Modifier.combinedClickableCompat(onClick = {}, onLongClick = onTitleLongClick),
-                            ) {
-                                Text(text = title, kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        } else {
-                            Text(text = title, kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                    },
-                    navigationIcon = {
-                        if (onBack != null) {
-                            TopAppBarButton(onClick = onBack) {
-                                Icon(
-                                    imageVector = CouiIcons.Outlined.Back,
-                                    contentDescription = "返回",
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                    },
-                    actions = actions,
+    if (floatingBottomBar != null) {
+        val backdrop = rememberCouiBackdrop()
+        val activeBackdrop = if (Build.VERSION.SDK_INT >= 34) backdrop else null
+        Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().couiBackdrop(backdrop)) {
+                com.itos.coui.layout.Scaffold(
+                    floatingActionButton = floatingActionButton,
+                    topBar = { CouiPageTopBar(title, onBack, onTitleLongClick, actions) },
+                ) { padding ->
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberPageScrollState(title))
+                            .padding(top = padding.calculateTopPadding())
+                            .padding(bottom = padding.calculateBottomPadding() + 104.dp),
+                        content = content,
+                    )
+                }
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding()) {
+                floatingBottomBar(activeBackdrop)
+            }
+        }
+    } else {
+        Box(Modifier.fillMaxSize()) {
+            com.itos.coui.layout.Scaffold(
+                floatingActionButton = floatingActionButton,
+                topBar = { CouiPageTopBar(title, onBack, onTitleLongClick, actions) },
+                bottomBar = bottomBar,
+            ) { padding ->
+                Column(
+                    Modifier.fillMaxSize().verticalScroll(rememberPageScrollState(title))
+                        .padding(top = padding.calculateTopPadding())
+                        .padding(bottom = padding.calculateBottomPadding() + 28.dp),
+                    content = content,
                 )
-            },
-            bottomBar = bottomBar,
-        ) { padding ->
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberPageScrollState(title))
-                    .padding(top = padding.calculateTopPadding())
-                    .padding(bottom = padding.calculateBottomPadding() + 28.dp),
-                content = content,
-            )
+            }
         }
     }
 }
@@ -216,35 +252,39 @@ fun PageScaffoldLazy(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
     bottomBar: @Composable () -> Unit = {},
+    bottomOverlay: (@Composable (CouiBackdrop?) -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
-    com.itos.coui.layout.Scaffold(
-        topBar = {
-            com.itos.coui.topappbar.TopAppBar(
-                title = {
-                    Text(text = title, kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        TopAppBarButton(onClick = onBack) {
-                            Icon(
-                                imageVector = CouiIcons.Outlined.Back,
-                                contentDescription = "返回",
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                    }
-                },
-                actions = actions,
+    if (bottomOverlay != null) {
+        val backdrop = rememberCouiBackdrop()
+        val activeBackdrop = if (Build.VERSION.SDK_INT >= 34) backdrop else null
+        Box(Modifier.fillMaxSize()) {
+            com.itos.coui.layout.Scaffold(
+                topBar = { CouiPageTopBar(title, onBack, null, actions) },
+            ) { padding ->
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().couiBackdrop(backdrop)
+                        .background(CouiTheme.colorScheme.background)
+                        .padding(top = padding.calculateTopPadding()),
+                    contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 116.dp),
+                    content = content,
+                )
+            }
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+                bottomOverlay(activeBackdrop)
+            }
+        }
+    } else {
+        com.itos.coui.layout.Scaffold(
+            topBar = { CouiPageTopBar(title, onBack, null, actions) },
+            bottomBar = bottomBar,
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 28.dp),
+                content = content,
             )
-        },
-        bottomBar = bottomBar,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 28.dp),
-            content = content,
-        )
+        }
     }
 }
 
@@ -477,6 +517,7 @@ fun PillButton(
     primary: Boolean = false,
     enabled: Boolean = true,
     textColor: Color? = null,
+    backdrop: CouiBackdrop? = null,
 ) {
     val style = if (primary) com.itos.coui.button.CouiButtonStyle.Primary else com.itos.coui.button.CouiButtonStyle.Secondary
     val base = if (primary) com.itos.coui.button.CouiButtonDefaults.primaryColors(CouiTheme.isDark)
@@ -486,6 +527,7 @@ fun PillButton(
         modifier = modifier,
         onClick = onClick,
         enabled = enabled,
+        backdrop = backdrop,
         style = style,
         colors = colors,
     ) {

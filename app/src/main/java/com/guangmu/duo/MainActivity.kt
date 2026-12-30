@@ -55,6 +55,7 @@ import com.guangmu.duo.frame.FrameToolsScreen
 import com.guangmu.duo.led.LedDeviceScreen
 import com.guangmu.duo.led.LedHomeScreen
 import com.guangmu.duo.ui.GuangTheme
+import com.guangmu.duo.shell.ShizukuAccess
 import com.guangmu.duo.youtube.YouTubeLoginScreen
 import com.guangmu.duo.youtube.YouTubeScreen
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         enableEdgeToEdge()
         LogBus.init(applicationContext)
         AppSettings.init(applicationContext)
+        ShizukuAccess.init(applicationContext)
         adapter = NfcAdapter.getDefaultAdapter(this)
         NfcBus.adapterAvailable = adapter != null
         LogBus.d("App", "onCreate；NFC ${if (adapter != null) "可用" else "不可用"}")
@@ -214,10 +216,13 @@ fun AppNav() {
                     onCapture = { push(Screen.Capture) }, onDedupe = { push(Screen.Dedupe) },
                     onYouTube = { push(Screen.YouTube()) },
                     onMultiTts = { push(Screen.MultiTts) },
+                    onLargeFiles = { push(Screen.LargeFiles) },
                 )
                 is Screen.Capture -> CaptureScreen(onBack = pop, onOpenApp = { key -> push(Screen.CaptureApp(key)) })
                 is Screen.CaptureApp -> CaptureAppScreen(key = screen.key, onBack = pop)
                 is Screen.Dedupe -> com.guangmu.duo.dedupe.DedupeScreen(onBack = pop, onWhitelist = { push(Screen.Whitelist) })
+                is Screen.LargeFiles -> com.guangmu.duo.dedupe.LargeFilesScreen(onBack = pop, onWhitelist = { push(Screen.LargeWhitelist) })
+                is Screen.LargeWhitelist -> WhitelistScreen(onBack = pop, kind = WhitelistKind.LargeFiles)
                 is Screen.YouTube -> YouTubeScreen(onBack = pop, onLogin = { push(Screen.YouTubeLogin) }, sharedUrl = screen.sharedUrl)
                 is Screen.YouTubeLogin -> YouTubeLoginScreen(onBack = pop)
                 is Screen.Whitelist -> WhitelistScreen(onBack = pop)
@@ -254,6 +259,7 @@ private fun RootPager(
     onDedupe: () -> Unit,
     onYouTube: () -> Unit,
     onMultiTts: () -> Unit = {},
+    onLargeFiles: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
@@ -280,6 +286,7 @@ private fun RootPager(
         ) { page ->
             if (page == 0) HomeScreen(
                 onFrame = onFrame, onLed = onLed, onCapture = onCapture, onDedupe = onDedupe, onYouTube = onYouTube, onMultiTts = onMultiTts,
+                onLargeFiles = onLargeFiles,
             )
             else SettingsScreen()
         }

@@ -15,6 +15,8 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.text.DecimalFormat
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import com.guangmu.duo.shell.ShizukuAccess
 
 data class DupFile(
     val key: String,
@@ -24,6 +26,7 @@ data class DupFile(
     val model: Any,
     val uri: Uri? = null,
     val file: File? = null,
+    val viaShell: Boolean = false,
 )
 
 data class DupGroup(val id: String, val files: List<DupFile>) {
@@ -36,8 +39,13 @@ data class DupGroup(val id: String, val files: List<DupFile>) {
     }
 }
 
+interface FileWhitelistStore {
+    fun listAll(context: Context): List<String>
+    fun remove(context: Context, path: String): Boolean
+}
+
 /** 扫描白名单：持久化保存规范化后的文件路径，命中后不参与重复文件判定。 */
-object ScanWhitelist {
+object ScanWhitelist : FileWhitelistStore {
     fun normalize(path: String): String = DedupeScanner.normalizePath(path)
 
     fun load(context: Context): Set<String> {
@@ -49,9 +57,9 @@ object ScanWhitelist {
     fun contains(whitelist: Set<String>, path: String): Boolean = whitelist.contains(normalize(path))
 
     /** 白名单条目按路径排序后返回，供设置页展示与管理。 */
-    fun listAll(context: Context): List<String> = load(context).sorted()
+    override fun listAll(context: Context): List<String> = load(context).sorted()
 
-    fun remove(context: Context, path: String): Boolean {
+    override fun remove(context: Context, path: String): Boolean {
         val sp = context.getSharedPreferences(com.guangmu.duo.Prefs.NAME, Context.MODE_PRIVATE)
         val cur = load(context).toMutableSet()
         val removed = cur.remove(normalize(path))
@@ -114,12 +122,41 @@ object DedupeScanner {
         return docIdToPath(docId)
     }
 
-    /** 扫描入口：treeUri 为空时全盘扫描。 */
-    suspend fun scan(context: Context, treeUri: Uri?, onProgress: (String) -> Unit): List<DupGroup> = withContext(Dispatchers.IO) {
+    /** 收集扫描范围里的全部文件；供文件查重与大文件扫描共用。 */
+    suspend fun collectFiles(
+        context: Context,
+        treeUri: Uri?,
+        includeAndroidData: Boolean = false,
+        onProgress: (String) -> Unit,
+    ): List<DupFile> = withContext(Dispatchers.IO) {
+        collectFilesInternal(context, treeUri, includeAndroidData, onProgress)
+    }
+
+    private suspend fun collectFilesInternal(
+        context: Context,
+        treeUri: Uri?,
+        includeAndroidData: Boolean,
+        onProgress: (String) -> Unit,
+    ): MutableList<DupFile> {
         val all = ArrayList<DupFile>(2048)
         onProgress("正在收集文件…")
         if (treeUri != null) collectTree(context, treeUri, all, onProgress)
         else collectStorage(all, onProgress)
+        if (includeAndroidData && ShizukuAccess.serviceReady) {
+            onProgress("正在扫描 Android/data…")
+            all.addAll(ShizukuAccess.listAndroidDataFiles(context, onProgress))
+        }
+        return all
+    }
+
+    /** 扫描入口：treeUri 为空时全盘扫描。 */
+    suspend fun scan(
+        context: Context,
+        treeUri: Uri?,
+        onProgress: (String) -> Unit,
+        includeAndroidData: Boolean = false,
+    ): List<DupGroup> = withContext(Dispatchers.IO) {
+        val all = collectFilesInternal(context, treeUri, includeAndroidData, onProgress)
         // 扫描白名单中的路径不参与重复判断
         val whitelist = ScanWhitelist.load(context)
         if (whitelist.isNotEmpty()) all.removeAll { ScanWhitelist.contains(whitelist, it.path) }
@@ -132,6 +169,7 @@ object DedupeScanner {
         if (sizeCandidates.isEmpty()) return@withContext emptyList()
 
         // 第二层：首尾 64KB 快哈希，过滤掉同大小但内容不同的文件。
+        shellHashCache.clear()
         onProgress("计算快速指纹 ${sizeCandidates.size} 个候选…")
         val quickParallel = Dispatchers.IO.limitedParallelism(4)
         val quick = coroutineScope {
@@ -223,7 +261,17 @@ object DedupeScanner {
         walk(root, 0)
     }
 
+    private val shellHashCache = ConcurrentHashMap<String, String>()
+
+    private fun shellHash(f: DupFile): String? {
+        shellHashCache[f.path]?.let { return it }
+        val h = com.guangmu.duo.shell.ShizukuAccess.sha256Blocking(f.path) ?: return null
+        shellHashCache[f.path] = h
+        return h
+    }
+
     private fun quickHash(f: DupFile): String? {
+        if (f.viaShell) return shellHash(f)
         // 使用全局 resolver 缓存（扫描时设置），避免给每个任务传递 Context 的额外拷贝。
         val cr = resolver ?: throw IllegalStateException("扫描未初始化")
         val ins = if (f.file != null) FileInputStream(f.file) else cr.openInputStream(f.uri!!) ?: return null
@@ -259,6 +307,7 @@ object DedupeScanner {
     @Volatile private var resolver: android.content.ContentResolver? = null
 
     private fun fullHash(f: DupFile): String? {
+        if (f.viaShell) return shellHash(f)
         val cr = resolver ?: throw IllegalStateException("扫描未初始化")
         val ins = if (f.file != null) FileInputStream(f.file) else cr.openInputStream(f.uri!!) ?: return null
         ins.use { input ->
@@ -287,7 +336,8 @@ object DedupeScanner {
 
     suspend fun delete(context: Context, f: DupFile): Boolean = withContext(Dispatchers.IO) {
         try {
-            if (f.file != null) f.file.delete()
+            if (f.viaShell) ShizukuAccess.deleteBlocking(f.path)
+            else if (f.file != null) f.file.delete()
             else {
                 val uri = f.uri ?: return@withContext false
                 val ok = try { DocumentsContract.deleteDocument(context.contentResolver, uri) } catch (_: Throwable) { false }
@@ -303,11 +353,18 @@ object DedupeScanner {
         val parentUri = DocumentsContract.buildDocumentUriUsingTree(destTree, rootDoc)
         var ok = 0
         for (f in files) {
+            var staged: File? = null
             val done = runCatching {
-                val mime = if (f.file != null) guessMime(f.name) else (cr.getType(f.uri!!) ?: guessMime(f.name))
+                val source = if (f.viaShell) {
+                    val s = ShizukuAccess.stageToLocalBlocking(context, f.path, f.size)
+                        ?: throw IllegalStateException("无法读取 ${f.name}")
+                    staged = s
+                    s
+                } else f.file
+                val mime = if (source != null) guessMime(f.name) else (cr.getType(f.uri!!) ?: guessMime(f.name))
                 val destUri = DocumentsContract.createDocument(cr, parentUri, mime, f.name)
                     ?: throw IllegalStateException("无法创建 ${f.name}")
-                val input = if (f.file != null) FileInputStream(f.file) else cr.openInputStream(f.uri!!)
+                val input = if (source != null) FileInputStream(source) else cr.openInputStream(f.uri!!)
                     ?: throw IllegalStateException("无法读取 ${f.name}")
                 input.use { ins ->
                     cr.openOutputStream(destUri, "w")?.use { out ->
@@ -321,6 +378,7 @@ object DedupeScanner {
                 if (move) delete(context, f)
                 true
             }.getOrDefault(false)
+            runCatching { staged?.delete() }
             if (done) ok++
         }
         ok to files.size
@@ -329,7 +387,11 @@ object DedupeScanner {
     /** 原地重命名：返回更新后的 DupFile；失败返回 null。 */
     suspend fun rename(context: Context, f: DupFile, newName: String): DupFile? = withContext(Dispatchers.IO) {
         runCatching {
-            if (f.file != null) {
+            if (f.viaShell) {
+                val newPath = ShizukuAccess.renameBlocking(f.path, newName) ?: error("重命名失败")
+                val norm = normalizePath(newPath)
+                f.copy(key = "shell:$norm", name = newName, path = norm, model = norm)
+            } else if (f.file != null) {
                 val target = File(f.file.parentFile, newName)
                 if (!f.file.renameTo(target)) error("重命名失败")
                 f.copy(name = newName, path = target.absolutePath, model = target, file = target)
@@ -351,6 +413,7 @@ object DedupeScanner {
 
     /** 检查文件当前是否仍存在：用于第三方应用删除/移动后实时更新查重结果。 */
     suspend fun exists(context: Context, f: DupFile): Boolean = withContext(Dispatchers.IO) {
+        if (f.viaShell) return@withContext ShizukuAccess.existsBlocking(f.path)
         if (f.file != null) return@withContext f.file.exists()
         val uri = f.uri ?: return@withContext false
         val result = runCatching {
@@ -361,8 +424,13 @@ object DedupeScanner {
         result.getOrElse { e -> e is SecurityException }
     }
 
-    suspend fun scanWithContext(context: Context, treeUri: Uri?, onProgress: (String) -> Unit): List<DupGroup> {
+    suspend fun scanWithContext(
+        context: Context,
+        treeUri: Uri?,
+        onProgress: (String) -> Unit,
+        includeAndroidData: Boolean = false,
+    ): List<DupGroup> {
         resolver = context.applicationContext.contentResolver
-        return try { scan(context, treeUri, onProgress) } finally { resolver = null }
+        return try { scan(context, treeUri, onProgress, includeAndroidData) } finally { resolver = null }
     }
 }

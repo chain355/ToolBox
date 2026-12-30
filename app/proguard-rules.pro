@@ -19,6 +19,13 @@
 -keep class com.itos.coui.topappbar.CouiTopAppBarSearchState { *; }
 -keep class com.itos.coui.motion.CouiSearchMotion { *; }
 
+# Shizuku 免 Root 文件服务：AIDL 接口、远程服务实现与 Provider 均按类名反射/进程绑定
+-keep class rikka.shizuku.** { *; }
+-keep class moe.shizuku.** { *; }
+-keep class com.guangmu.duo.shell.IRemoteFileService { *; }
+-keep class com.guangmu.duo.shell.IRemoteFileService$Stub { *; }
+-keep class com.guangmu.duo.shell.RemoteFileService { *; }
+
 # 清单组件与 vendored 代码
 -keep class com.guangmu.duo.MainActivity { *; }
 -keep class com.guangmu.duo.multitts.MultiTtsEngineService { *; }

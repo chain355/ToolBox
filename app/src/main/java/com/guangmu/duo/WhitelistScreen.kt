@@ -33,6 +33,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.guangmu.duo.dedupe.FileWhitelistStore
+import com.guangmu.duo.dedupe.LargeFileWhitelist
 import com.guangmu.duo.dedupe.ScanWhitelist
 import com.guangmu.duo.ui.GText
 import com.guangmu.duo.ui.IconAction
@@ -64,10 +66,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+enum class WhitelistKind(
+    val screenTitle: String,
+    val searchPlaceholder: String,
+    val emptySummary: String,
+) {
+    Dedupe("查重白名单", "搜索白名单文件", "在文件查重结果页选中文件后，点击底部 Hide 图标即可加入白名单"),
+    LargeFiles("大文件白名单", "搜索大文件白名单", "在大文件结果页选中文件后，点击底部“加入白名单”即可加入白名单"),
+}
+
 @Composable
-fun WhitelistScreen(onBack: () -> Unit) {
+fun WhitelistScreen(onBack: () -> Unit, kind: WhitelistKind = WhitelistKind.Dedupe) {
     val context = LocalContext.current
     val colors = CouiPageDefaults.themeColors()
+    val store: FileWhitelistStore = if (kind == WhitelistKind.LargeFiles) LargeFileWhitelist else ScanWhitelist
     val scope = rememberCoroutineScope()
     val items = remember { mutableStateListOf<String>() }
     var loading by remember { mutableStateOf(true) }
@@ -75,11 +87,12 @@ fun WhitelistScreen(onBack: () -> Unit) {
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var focusPending by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(kind) {
         // 先让加载动画完成首帧绘制，再把文件读取放到 IO 线程，避免进入页面瞬间掉帧。
+        loading = true
         delay(120)
         val loaded = withContext(Dispatchers.IO) {
-            runCatching { ScanWhitelist.listAll(context) }.getOrDefault(emptyList())
+            runCatching { store.listAll(context) }.getOrDefault(emptyList())
         }
         items.clear()
         items.addAll(loaded)
@@ -99,7 +112,7 @@ fun WhitelistScreen(onBack: () -> Unit) {
             if (filtered.isEmpty()) {
                 Item(
                     title = { RowTitle(if (items.isEmpty()) "暂无白名单文件" else "无匹配结果") },
-                    summary = { RowSummary(if (items.isEmpty()) "在文件查重结果页选中文件后，点击底部 Hide 图标即可加入白名单" else "换个关键词试试") },
+                    summary = { RowSummary(if (items.isEmpty()) kind.emptySummary else "换个关键词试试") },
                 )
             } else {
                 filtered.forEachIndexed { i, path ->
@@ -126,7 +139,7 @@ fun WhitelistScreen(onBack: () -> Unit) {
                                 onClick = {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
-                                            runCatching { ScanWhitelist.remove(context, path) }
+                                            runCatching { store.remove(context, path) }
                                         }
                                         items.remove(path)
                                     }
@@ -172,13 +185,13 @@ fun WhitelistScreen(onBack: () -> Unit) {
                                     query = query,
                                     onQueryChange = { query = it },
                                     onSearch = { keyboard?.hide() },
-                                    placeholder = "搜索白名单文件",
+                                    placeholder = kind.searchPlaceholder,
                                     focusPending = focusPending,
                                     onFocused = { focusPending = false },
                                     action = { Text(text = "取消", kind = CouiTextKind.Button) },
                                     onActionClick = { closeSearch() },
                                 ) {
-                                    Text(text = "查重白名单", kind = CouiTextKind.TopBar, maxLines = 1)
+                                    Text(text = kind.screenTitle, kind = CouiTextKind.TopBar, maxLines = 1)
                                 }
                             }
                         },
@@ -214,7 +227,7 @@ fun WhitelistScreen(onBack: () -> Unit) {
         }
         LoadingDialog(visible = loading, message = "正在加载白名单…")
     } else {
-        PageScaffold(title = "查重白名单", onBack = onBack) { if (!loading) content() }
+        PageScaffold(title = kind.screenTitle, onBack = onBack) { if (!loading) content() }
         LoadingDialog(visible = loading, message = "正在加载白名单…")
     }
 }

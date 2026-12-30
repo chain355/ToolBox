@@ -29,6 +29,9 @@ object Prefs {
     const val KEY_HIGH_CONTRAST = "high_contrast"    // true = 纯黑背景 + 灰色卡片
     const val KEY_SCAN_TREE = "dedupe_tree_uri"
     const val KEY_SCAN_WHITELIST = "dedupe_whitelist"
+    const val KEY_LARGE_WHITELIST = "large_file_whitelist"
+    const val KEY_LARGE_THRESHOLD_MB = "large_file_threshold_mb"
+    const val KEY_LARGE_SCAN_TREE = "large_file_tree_uri"
     const val KEY_YT_RECORDS = "yt_download_records"
     const val KEY_YT_COOKIE_AT = "yt_cookie_at"
 }
@@ -65,6 +68,8 @@ sealed interface Screen {
     data object Settings : Screen
     data object Capture : Screen
     data object Dedupe : Screen
+    data object LargeFiles : Screen
+    data object LargeWhitelist : Screen
     data class YouTube(val sharedUrl: String? = null) : Screen
     data object YouTubeLogin : Screen
     data object Whitelist : Screen

@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -90,6 +91,8 @@ import com.guangmu.duo.ui.IconAction
 import com.guangmu.duo.ui.RowSummary
 import com.guangmu.duo.ui.RowTitle
 import com.guangmu.duo.ui.VSpace
+import com.itos.coui.backdrop.couiBackdrop
+import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.checkbox.Checkbox
@@ -973,38 +976,109 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
         CouiFloatingToolbarItem(YtRecordAction.Delete, "删除", CouiIcons.Outlined.Delete, enabled = selectedCount > 0, iconTint = Color(0xFFE5484D)),
     )
 
-    com.itos.coui.layout.Scaffold(
-        containerColor = colors.background,
-        topBar = {
-            TopAppBar(
-                title = { Text(text = "YouTube 视频下载", kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                navigationIcon = {
-                    TopAppBarButton(onClick = { if (recordSelectMode && currentPage == 1) exitRecordSelection() else onBack() }) {
-                        Icon(imageVector = CouiIcons.Outlined.Back, contentDescription = "返回", modifier = Modifier.size(22.dp))
-                    }
+    val pageBackdrop = rememberCouiBackdrop()
+    val activeBackdrop = if (Build.VERSION.SDK_INT >= 34) pageBackdrop else null
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().couiBackdrop(pageBackdrop)) {
+            com.itos.coui.layout.Scaffold(
+                containerColor = colors.background,
+                topBar = {
+                    TopAppBar(
+                        title = { Text(text = "YouTube 视频下载", kind = CouiTextKind.TopBar, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        navigationIcon = {
+                            TopAppBarButton(onClick = { if (recordSelectMode && currentPage == 1) exitRecordSelection() else onBack() }) {
+                                Icon(imageVector = CouiIcons.Outlined.Back, contentDescription = "返回", modifier = Modifier.size(22.dp))
+                            }
+                        },
+                        actions = {
+                            if (currentPage == 1 && recordSelectMode && records.isNotEmpty()) {
+                                TopAppBarButton(onClick = { toggleSelectAllRecords() }, text = true) {
+                                    Text(text = if (allSelected) "取消全选" else "全选", kind = CouiTextKind.ItemTitle)
+                                }
+                            } else {
+                                TopAppBarButton(onClick = onLogin) {
+                                    Icon(
+                                        painter = painterResource(id = com.guangmu.duo.R.drawable.ic_contacts),
+                                        contentDescription = "登录 YouTube 更新 Cookie",
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
+                            }
+                        },
+                    )
                 },
-                actions = {
-                    if (currentPage == 1 && recordSelectMode && records.isNotEmpty()) {
-                        TopAppBarButton(onClick = { toggleSelectAllRecords() }, text = true) {
-                            Text(text = if (allSelected) "取消全选" else "全选", kind = CouiTextKind.ItemTitle)
-                        }
+            ) { padding ->
+                Column(
+                    Modifier.fillMaxSize()
+                        .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
+                ) {
+                    val labels = listOf("解析", "下载记录")
+                    if (Build.VERSION.SDK_INT >= 34) {
+                        SegmentedControl(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            labels = labels,
+                            selectedIndex = pagerState.currentPage.coerceIn(0, labels.lastIndex),
+                            onSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                        )
                     } else {
-                        TopAppBarButton(onClick = onLogin) {
-                            Icon(
-                                painter = painterResource(id = com.guangmu.duo.R.drawable.ic_contacts),
-                                contentDescription = "登录 YouTube 更新 Cookie",
-                                modifier = Modifier.size(22.dp),
+                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            labels.forEachIndexed { i, label ->
+                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    onClick = { scope.launch { pagerState.animateScrollToPage(i) } },
+                                    backdrop = activeBackdrop,
+                                    style = if (pagerState.currentPage == i) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+                                ) {
+                                    Text(text = label, kind = CouiTextKind.Button)
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        key = { it },
+                    ) { page ->
+                        if (page == 0) {
+                            ParsePage(
+                                url = url,
+                                onUrlChange = { url = it },
+                                parseError = parseError,
+                                info = parseInfo,
+                                playlist = playlistInfo,
+                                tasks = downloadTasks,
+                                downloading = downloading,
+                                colors = colors,
+                                onRetryTask = { retryTask(it) },
+                                onParseAgain = { beginParse(url) },
+                            )
+                        } else {
+                            RecordsPage(
+                                records = records,
+                                selected = recordSelected,
+                                selectionMode = recordSelectMode,
+                                colors = colors,
+                                onToggle = { r ->
+                                    if (recordSelectMode) toggleRecordSelection(r.id)
+                                    else openRecord(r)
+                                },
+                                onLongPress = { r ->
+                                    recordSelectMode = true
+                                    recordSelected[r.id] = true
+                                },
+                                onAction = { action, r -> handleRecordAction(action, listOf(r)) },
                             )
                         }
                     }
-                },
-            )
-        },
-        bottomBar = {
+                }
+            }
+        }
+        // 底部操作区悬浮在页面内容之上而不是占用 Scaffold.bottomBar，避免底部预留区域挡住列表。
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             if (currentPage == 0) {
                 Row(
-                    Modifier.fillMaxWidth().background(colors.background)
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Button(
@@ -1018,6 +1092,7 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 toast("已粘贴链接")
                             }
                         },
+                        backdrop = activeBackdrop,
                         style = CouiButtonStyle.Secondary,
                     ) {
                         Text(text = "粘贴链接", kind = CouiTextKind.Button)
@@ -1030,99 +1105,35 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                             else beginParse(url)
                         },
                         enabled = !parsing,
+                        backdrop = activeBackdrop,
                         style = CouiButtonStyle.Primary,
                     ) {
                         Text(text = if (hasOptions && !parsing) "查看解析结果" else "开始解析", kind = CouiTextKind.Button)
                     }
                 }
             } else {
-                // FloatingToolbar 常驻组合，但未选择时折叠为 0 高度：
-                // 不占用底部空间、不绘制毛玻璃遮罩，同时避免增删原生组件触发渲染异常。
+                // FloatingToolbar 常驻组合，未选择时折叠为 0 高度，不占位也不画底部遮罩。
                 if (Build.VERSION.SDK_INT >= 34 && toolbarRenderer != null) {
                     val showToolbar = selectedCount > 0
                     FloatingToolbar(
-                        modifier = if (showToolbar) Modifier else Modifier.height(0.dp),
+                        modifier = if (showToolbar) Modifier.fillMaxWidth() else Modifier.height(0.dp),
                         items = toolbarItems,
                         onItemClick = { action -> handleRecordAction(action, selectedRecords) },
                         visible = showToolbar,
+                        backdrop = pageBackdrop,
                         renderer = toolbarRenderer,
                     )
                 } else if (selectedCount > 0) {
                     Row(
-                        Modifier.fillMaxWidth().background(colors.background)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        PillButton("分享", { handleRecordAction(YtRecordAction.Share, selectedRecords) }, Modifier.weight(1f))
-                        PillButton("复制", { handleRecordAction(YtRecordAction.Copy, selectedRecords) }, Modifier.weight(1f))
-                        PillButton("移动", { handleRecordAction(YtRecordAction.Move, selectedRecords) }, Modifier.weight(1f))
-                        PillButton("重命名", { handleRecordAction(YtRecordAction.Rename, selectedRecords) }, Modifier.weight(1f), enabled = selectedCount == 1)
-                        PillButton("删除", { handleRecordAction(YtRecordAction.Delete, selectedRecords) }, Modifier.weight(1f), primary = true)
+                        PillButton("分享", { handleRecordAction(YtRecordAction.Share, selectedRecords) }, Modifier.weight(1f), backdrop = activeBackdrop)
+                        PillButton("复制", { handleRecordAction(YtRecordAction.Copy, selectedRecords) }, Modifier.weight(1f), backdrop = activeBackdrop)
+                        PillButton("移动", { handleRecordAction(YtRecordAction.Move, selectedRecords) }, Modifier.weight(1f), backdrop = activeBackdrop)
+                        PillButton("重命名", { handleRecordAction(YtRecordAction.Rename, selectedRecords) }, Modifier.weight(1f), enabled = selectedCount == 1, backdrop = activeBackdrop)
+                        PillButton("删除", { handleRecordAction(YtRecordAction.Delete, selectedRecords) }, Modifier.weight(1f), primary = true, backdrop = activeBackdrop)
                     }
-                }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.fillMaxSize()
-                .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
-        ) {
-            val labels = listOf("解析", "下载记录")
-            if (Build.VERSION.SDK_INT >= 34) {
-                SegmentedControl(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    labels = labels,
-                    selectedIndex = pagerState.currentPage.coerceIn(0, labels.lastIndex),
-                    onSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
-                )
-            } else {
-                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    labels.forEachIndexed { i, label ->
-                        Button(
-                            modifier = Modifier.weight(1f),
-                            onClick = { scope.launch { pagerState.animateScrollToPage(i) } },
-                            style = if (pagerState.currentPage == i) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
-                        ) {
-                            Text(text = label, kind = CouiTextKind.Button)
-                        }
-                    }
-                }
-            }
-
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                key = { it },
-            ) { page ->
-                if (page == 0) {
-                    ParsePage(
-                        url = url,
-                        onUrlChange = { url = it },
-                        parseError = parseError,
-                        info = parseInfo,
-                        playlist = playlistInfo,
-                        tasks = downloadTasks,
-                        downloading = downloading,
-                        colors = colors,
-                        onRetryTask = { retryTask(it) },
-                        onParseAgain = { beginParse(url) },
-                    )
-                } else {
-                    RecordsPage(
-                        records = records,
-                        selected = recordSelected,
-                        selectionMode = recordSelectMode,
-                        colors = colors,
-                        onToggle = { r ->
-                            if (recordSelectMode) toggleRecordSelection(r.id)
-                            else openRecord(r)
-                        },
-                        onLongPress = { r ->
-                            recordSelectMode = true
-                            recordSelected[r.id] = true
-                        },
-                        onAction = { action, r -> handleRecordAction(action, listOf(r)) },
-                    )
                 }
             }
         }
@@ -1328,7 +1339,7 @@ private fun ParsePage(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
+        contentPadding = PaddingValues(bottom = 112.dp),
     ) {
         // 链接输入框位于页面顶部，使用与分段选择器一致的 16dp 屏幕边距（Group 自带 horizontalMargin）。
         item(key = "input") {
@@ -1610,7 +1621,7 @@ private fun RecordsPage(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp),
+        contentPadding = PaddingValues(bottom = if (selectionMode) 136.dp else 24.dp),
     ) {
         itemsIndexed(records, key = { _, r -> r.id }) { _, r ->
             Group(colors = colors) {

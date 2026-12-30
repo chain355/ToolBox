@@ -103,8 +103,8 @@ fun CaptureScreen(onBack: () -> Unit, onOpenApp: (String) -> Unit) {
     PageScaffold(
         title = "网络抓包",
         onBack = onBack,
-        bottomBar = {
-            Box(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        floatingBottomBar = { buttonBackdrop ->
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                 com.itos.coui.button.Button(
                     modifier = Modifier.fillMaxWidth(),
                     onClick = {
@@ -113,6 +113,7 @@ fun CaptureScreen(onBack: () -> Unit, onOpenApp: (String) -> Unit) {
                             if (permission != null) vpnLauncher.launch(permission) else PcapBus.start(context)
                         }
                     },
+                    backdrop = buttonBackdrop,
                     style = if (running) com.itos.coui.button.CouiButtonStyle.Secondary else com.itos.coui.button.CouiButtonStyle.Primary,
                 ) {
                     Text(text = if (running) "停止抓包" else "开始抓包", kind = CouiTextKind.Button)

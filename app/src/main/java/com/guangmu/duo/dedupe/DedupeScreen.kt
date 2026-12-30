@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.width
@@ -50,8 +51,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.guangmu.duo.LogBus
 import com.guangmu.duo.Prefs
+import com.guangmu.duo.shell.ShizukuAccess
 import com.guangmu.duo.frame.SwitchRow
+import com.guangmu.duo.ui.AndroidDataAccessRow
 import com.guangmu.duo.ui.GText
+import com.guangmu.duo.ui.ensureAndroidDataReady
 import com.guangmu.duo.ui.AppMenu
 import com.guangmu.duo.ui.LoadingOverlay
 import com.guangmu.duo.ui.PageScaffold
@@ -60,6 +64,7 @@ import com.guangmu.duo.ui.PillButton
 import com.guangmu.duo.ui.RowSummary
 import com.guangmu.duo.ui.RowTitle
 import com.guangmu.duo.ui.VSpace
+import com.itos.coui.backdrop.rememberCouiBackdrop
 import com.itos.coui.button.Button
 import com.itos.coui.button.CouiButtonStyle
 import com.itos.coui.checkbox.Checkbox
@@ -87,8 +92,10 @@ import com.itos.coui.textfield.TextField
 import com.itos.coui.topappbar.TopAppBarButton
 import com.itos.coui.theme.CouiTheme
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val FILTER_OPTIONS = listOf(
     "longest_path" to "保留最长路径",
@@ -128,7 +135,11 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     var folderOnly by remember { mutableStateOf(true) }
     var treeUri by remember { mutableStateOf(prefs.getString(Prefs.KEY_SCAN_TREE, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }) }
     var summary by remember { mutableStateOf("") }
+    var includeAndroidData by remember { mutableStateOf(false) }
     var scanned by remember { mutableStateOf(false) }
+    LaunchedEffect(ShizukuAccess.serviceReady) {
+        if (ShizukuAccess.serviceReady) includeAndroidData = true
+    }
     var showResults by remember { mutableStateOf(false) }
     var pendingOp by remember { mutableStateOf<String?>(null) }
     var pendingFiles by remember { mutableStateOf<List<DupFile>>(emptyList()) }
@@ -246,14 +257,18 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
             treeLauncher.launch(null)
             return
         }
-        scanning = true
-        progress = "准备扫描…"
-        summary = ""
-        showResults = false
-        groups.clear(); selected.clear()
         scope.launch {
+            val useAndroidData = includeAndroidData && ShizukuAccess.serviceReady
+            if (includeAndroidData && !ShizukuAccess.serviceReady && ShizukuAccess.permissionGranted) {
+                if (!ensureAndroidDataReady(context)) return@launch
+            }
+            scanning = true
+            progress = "准备扫描…"
+            summary = ""
+            showResults = false
+            groups.clear(); selected.clear()
             val res = runCatching {
-                DedupeScanner.scanWithContext(context, if (folderOnly) treeUri else null) { progress = it }
+                DedupeScanner.scanWithContext(context, if (folderOnly) treeUri else null, { progress = it }, useAndroidData || (includeAndroidData && ShizukuAccess.serviceReady))
             }
             scanning = false
             scanned = true
@@ -316,28 +331,48 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     }
 
     fun openFile(f: DupFile) {
-        runCatching {
-            val uri = f.uri ?: f.file?.let { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
-                ?: error("没有可打开的文件")
+        fun launchUri(uri: Uri) {
             val mime = context.contentResolver.getType(uri) ?: DedupeScanner.guessMime(f.name)
             val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             // 直接交给系统默认应用打开，不弹应用选择面板
             context.startActivity(intent)
+        }
+        if (f.viaShell) {
+            scope.launch {
+                val staged = withContext(Dispatchers.IO) {
+                    ShizukuAccess.stageToLocalBlocking(context, f.path, f.size)
+                }
+                if (staged == null) { toast("无法打开：读取 Android/data 文件失败"); return@launch }
+                runCatching {
+                    launchUri(FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", staged))
+                }.onFailure { toast("无法打开：${it.message}") }
+            }
+            return
+        }
+        runCatching {
+            val uri = f.uri ?: f.file?.let { FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", it) }
+                ?: error("没有可打开的文件")
+            launchUri(uri)
         }.onFailure { toast("无法打开：${it.message}") }
     }
 
     fun shareSelected() {
         val files = selectedFiles()
         if (files.isEmpty()) return
+        scope.launch {
+        val shareFiles = withContext(Dispatchers.IO) {
+            files.map { f ->
+                if (f.viaShell) ShizukuAccess.stageToLocalBlocking(context, f.path, f.size)
+                else if (f.file != null) f.file
+                else File(DedupeScanner.normalizePath(f.path))
+            }
+        }
+        if (shareFiles.any { it == null }) { toast("部分文件读取失败，无法分享"); return@launch }
         runCatching {
             // 分享原始文件本身，但使用指向 /sdcard/... 原文件的 file:// URI，
             // 接收方拿到的 Uri.path 就是 /sdcard/... 原路径，而不是 content:// 树路径。
-            val originalFiles = files.map { f ->
-                val path = if (f.file != null) DedupeScanner.normalizePath(f.file.absolutePath)
-                else DedupeScanner.normalizePath(f.path)
-                File(path)
-            }
+            val originalFiles = shareFiles.filterNotNull()
             val uris = originalFiles.map { Uri.fromFile(it) }
             val mimes = files.map { DedupeScanner.guessMime(it.name) }.distinct()
             val type = if (mimes.size == 1) mimes.first() else "*/*"
@@ -366,6 +401,7 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                 runCatching { StrictMode.setVmPolicy(oldPolicy) }
             }
         }.onFailure { toast("分享失败：${it.message}") }
+        }
     }
 
     fun performRename() {
@@ -463,12 +499,13 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                     )
                 }
             },
-            bottomBar = {
-                Box(Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 16.dp, vertical = 10.dp)) {
+            floatingBottomBar = { buttonBackdrop ->
+                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
                     com.itos.coui.button.Button(
                         modifier = Modifier.fillMaxWidth(),
                         onClick = { startScan() },
                         enabled = !scanning,
+                        backdrop = buttonBackdrop,
                         style = CouiButtonStyle.Primary,
                     ) {
                         Text(text = if (scanned) "重新扫描" else "开始扫描", kind = CouiTextKind.Button)
@@ -491,6 +528,12 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                         },
                         trailing = { PillButton(text = "选择", onClick = { treeLauncher.launch(null) }) },
                     )
+                }
+                Divider()
+                AndroidDataAccessRow()
+                if (ShizukuAccess.serviceReady) {
+                    Divider()
+                    SwitchRow("包含 Android/data", includeAndroidData) { includeAndroidData = it }
                 }
             }
             if (summary.isNotEmpty()) {
@@ -561,29 +604,30 @@ private fun DedupeResultsPage(
                 Text(text = if (allSelected) "取消全选" else "全选", kind = CouiTextKind.ItemTitle)
             }
         },
-        bottomBar = {
-            // 按 COUI 官方约定放入 Scaffold.bottomBar，并保持组件常驻组合，只用 visible 控制显隐。
-            // 之前放在 floatingActionButton 槽位并在隐藏时移除组件，会在部分机型触发原生渲染崩溃。
+        bottomOverlay = { buttonBackdrop ->
+            val fallbackBackdrop = rememberCouiBackdrop()
+            val toolbarBackdrop = buttonBackdrop ?: fallbackBackdrop
+            // 悬浮在列表上方，不放入 Scaffold.bottomBar，避免底部预留区域形成遮罩挡住列表。
             if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
                 FloatingToolbar(
+                    modifier = if (selectedCount > 0) Modifier else Modifier.height(0.dp),
                     items = toolbarItems,
                     onItemClick = onAction,
                     visible = selectedCount > 0,
+                    backdrop = toolbarBackdrop,
                     renderer = renderer,
                 )
             } else if (selectedCount > 0) {
                 Row(
-                    Modifier.fillMaxWidth()
-                        .background(CouiTheme.colorScheme.background)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    PillButton("分享", { onAction(DedupeAction.Share) }, Modifier.weight(1f))
-                    PillButton("复制", { onAction(DedupeAction.Copy) }, Modifier.weight(1f))
-                    PillButton("移动", { onAction(DedupeAction.Move) }, Modifier.weight(1f))
-                    PillButton("重命名", { onAction(DedupeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1)
-                    PillButton("白名单", { onAction(DedupeAction.Whitelist) }, Modifier.weight(1f))
-                    PillButton("删除", { onAction(DedupeAction.Delete) }, Modifier.weight(1f), primary = true, enabled = selectedCount > 0)
+                    PillButton("分享", { onAction(DedupeAction.Share) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                    PillButton("复制", { onAction(DedupeAction.Copy) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                    PillButton("移动", { onAction(DedupeAction.Move) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                    PillButton("重命名", { onAction(DedupeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1, backdrop = buttonBackdrop)
+                    PillButton("白名单", { onAction(DedupeAction.Whitelist) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                    PillButton("删除", { onAction(DedupeAction.Delete) }, Modifier.weight(1f), primary = true, enabled = selectedCount > 0, backdrop = buttonBackdrop)
                 }
             }
         },
@@ -607,12 +651,17 @@ private fun DedupeResultsPage(
                             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         ) {
                             Icon(
-                                imageVector = CouiIcons.Outlined.ListFilter,
+                                imageVector = CouiIcons.Outlined.Popup,
                                 contentDescription = null,
-                                modifier = Modifier.size(16.dp),
+                                tint = CouiTheme.colorScheme.accent,
+                                modifier = Modifier.size(18.dp),
                             )
                             Spacer(Modifier.width(4.dp))
-                            Text(text = "筛选", kind = CouiTextKind.Button)
+                            Text(
+                                text = "筛选",
+                                kind = CouiTextKind.Button,
+                                color = CouiTheme.colorScheme.accent,
+                            )
                         }
                         AppMenu(
                             expanded = filterExpanded,
