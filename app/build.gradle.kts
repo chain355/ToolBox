@@ -15,8 +15,8 @@ android {
         applicationId = "com.guangmu.duo"
         minSdk = 31
         targetSdk = 37
-        versionCode = 37
-        versionName = "1.7.7"
+        versionCode = 38
+        versionName = "1.7.8"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -58,7 +58,7 @@ android {
 }
 
 dependencies {
-    val couiVersion = "17.0.2"
+    val couiVersion = "17.0.3"
 
     implementation("io.github.itoseo:coui:$couiVersion")
     implementation("io.github.itoseo:coui-icons:$couiVersion")

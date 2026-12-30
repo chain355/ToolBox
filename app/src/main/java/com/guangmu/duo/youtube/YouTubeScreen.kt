@@ -1036,12 +1036,15 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                     }
                 }
             } else {
-                // FloatingToolbar 常驻 bottomBar，只用 visible 控制显隐，避免增删组合触发原生渲染异常。
+                // FloatingToolbar 常驻组合，但未选择时折叠为 0 高度：
+                // 不占用底部空间、不绘制毛玻璃遮罩，同时避免增删原生组件触发渲染异常。
                 if (Build.VERSION.SDK_INT >= 34 && toolbarRenderer != null) {
+                    val showToolbar = selectedCount > 0
                     FloatingToolbar(
+                        modifier = if (showToolbar) Modifier else Modifier.height(0.dp),
                         items = toolbarItems,
                         onItemClick = { action -> handleRecordAction(action, selectedRecords) },
-                        visible = selectedCount > 0,
+                        visible = showToolbar,
                         renderer = toolbarRenderer,
                     )
                 } else if (selectedCount > 0) {
@@ -1644,27 +1647,30 @@ private fun DownloadRecordRow(
             ),
         ) {
             Item(
-                icon = if (record.cover.isNotBlank()) {
-                    {
-                        AsyncImage(
-                            model = record.cover,
-                            contentDescription = "视频封面",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp))
-                                .background(Color.Black.copy(alpha = 0.08f)),
+                title = {
+                    Row(
+                        Modifier.fillMaxWidth().padding(end = 36.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (record.cover.isNotBlank()) {
+                            AsyncImage(
+                                model = record.cover,
+                                contentDescription = "视频封面",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.size(72.dp).clip(RoundedCornerShape(8.dp))
+                                    .background(Color.Black.copy(alpha = 0.08f)),
+                            )
+                            Spacer(Modifier.width(12.dp))
+                        }
+                        GText(
+                            text = record.name, size = 15.sp, weight = FontWeight.Medium,
+                            color = CouiTheme.colorScheme.onSurface, maxLines = Int.MAX_VALUE,
+                            modifier = Modifier.weight(1f),
                         )
                     }
-                } else null,
-                iconSize = 72.dp,
-                title = {
-                    GText(
-                        text = record.name, size = 15.sp, weight = FontWeight.Medium,
-                        color = CouiTheme.colorScheme.onSurface, maxLines = Int.MAX_VALUE,
-                        modifier = Modifier.padding(end = 36.dp),
-                    )
                 },
                 summary = {
-                    Column(Modifier.padding(top = 2.dp, end = 36.dp)) {
+                    Column(Modifier.padding(top = 4.dp, end = 36.dp)) {
                         GText(
                             text = record.filePath, size = 12.sp, lineHeight = 16.sp,
                             color = CouiTheme.colorScheme.onSurfaceVariant, maxLines = Int.MAX_VALUE,

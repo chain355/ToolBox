@@ -1,6 +1,6 @@
 # 青柴工具箱（GuangMu / ToolBox）
 
-青柴工具箱（应用包名 `com.guangmu.duo`）是一款面向日常办公、文件整理与离线语音场景的 Android 原生工具箱。项目使用 Kotlin + Jetpack Compose + COUI 17.0.2 构建，采用单 Activity 架构，最低支持 Android 12（API 31），当前版本 `1.7.7`。
+青柴工具箱（应用包名 `com.guangmu.duo`）是一款面向日常办公、文件整理与离线语音场景的 Android 原生工具箱。项目使用 Kotlin + Jetpack Compose + COUI 17.0.3 构建，采用单 Activity 架构，最低支持 Android 12（API 31），当前版本 `1.7.8`。
 
 ## 功能概览
 
@@ -17,7 +17,7 @@
 | 项目 | 版本 / 说明 |
 | --- | --- |
 | 语言 | Kotlin |
-| UI | Jetpack Compose + COUI 17.0.2 |
+| UI | Jetpack Compose + COUI 17.0.3 |
 | 构建 | Gradle 9.6.0 / AGP 9.4.1 / Kotlin Compose 插件 2.4.20 |
 | JDK | 25（Gradle daemon toolchain） |
 | Android SDK | compileSdk / targetSdk 37（minor 2），minSdk 31 |
