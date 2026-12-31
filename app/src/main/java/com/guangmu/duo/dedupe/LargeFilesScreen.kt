@@ -10,6 +10,8 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,6 +43,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -684,36 +687,36 @@ private fun LargeFilesResultsPage(
                 Text(text = if (allSelected) "取消全选" else "全选", kind = CouiTextKind.ItemTitle)
             }
         },
-        bottomOverlay = { buttonBackdrop ->
-            val fallbackBackdrop = rememberCouiBackdrop()
-            val toolbarBackdrop = buttonBackdrop ?: fallbackBackdrop
+        // 操作栏放在 Scaffold.bottomBar 占位，不覆盖列表条目：所有可见文件行都可正常点选。
+        bottomBar = {
             Box(Modifier.fillMaxWidth().couiMenuAnchor(whitelistAnchor)) {
-                if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
-                    FloatingToolbar(
-                        modifier = if (selectedCount > 0) Modifier.fillMaxWidth() else Modifier.height(0.dp),
-                        items = toolbarItems,
-                        onItemClick = { action ->
-                            if (action == LargeAction.Whitelist) {
-                                whitelistAnchor.open { whitelistMenuExpanded = true }
-                            } else {
-                                onAction(action)
-                            }
-                        },
-                        visible = selectedCount > 0,
-                        backdrop = toolbarBackdrop,
-                        renderer = renderer,
-                    )
-                } else if (selectedCount > 0) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        PillButton("分享", { onAction(LargeAction.Share) }, Modifier.weight(1f), backdrop = buttonBackdrop)
-                        PillButton("复制", { onAction(LargeAction.Copy) }, Modifier.weight(1f), backdrop = buttonBackdrop)
-                        PillButton("移动", { onAction(LargeAction.Move) }, Modifier.weight(1f), backdrop = buttonBackdrop)
-                        PillButton("重命名", { onAction(LargeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1, backdrop = buttonBackdrop)
-                        PillButton("白名单", { whitelistAnchor.open { whitelistMenuExpanded = true } }, Modifier.weight(1f), backdrop = buttonBackdrop)
-                        PillButton("删除", { onAction(LargeAction.Delete) }, Modifier.weight(1f), primary = true, enabled = selectedCount > 0, backdrop = buttonBackdrop)
+                if (selectedCount > 0) {
+                    if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+                        FloatingToolbar(
+                            modifier = Modifier.fillMaxWidth(),
+                            items = toolbarItems,
+                            onItemClick = { action ->
+                                if (action == LargeAction.Whitelist) {
+                                    whitelistAnchor.open { whitelistMenuExpanded = true }
+                                } else {
+                                    onAction(action)
+                                }
+                            },
+                            visible = true,
+                            renderer = renderer,
+                        )
+                    } else {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            PillButton("分享", { onAction(LargeAction.Share) }, Modifier.weight(1f))
+                            PillButton("复制", { onAction(LargeAction.Copy) }, Modifier.weight(1f))
+                            PillButton("移动", { onAction(LargeAction.Move) }, Modifier.weight(1f))
+                            PillButton("重命名", { onAction(LargeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1)
+                            PillButton("白名单", { whitelistAnchor.open { whitelistMenuExpanded = true } }, Modifier.weight(1f))
+                            PillButton("删除", { onAction(LargeAction.Delete) }, Modifier.weight(1f), primary = true)
+                        }
                     }
                 }
                 AppMenu(
@@ -784,8 +787,20 @@ private fun LargeFilesResultsPage(
                                 }
                             },
                             trailing = {
-                                Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-                                    Checkbox(checked = selected[f.key] == true)
+                                val checked = selected[f.key] == true
+                                val checkboxInteraction = remember(f.key) { MutableInteractionSource() }
+                                Box(
+                                    Modifier.size(44.dp)
+                                        .toggleable(
+                                            value = checked,
+                                            interactionSource = checkboxInteraction,
+                                            indication = null,
+                                            role = Role.Checkbox,
+                                            onValueChange = { onToggle(f) },
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Checkbox(checked = checked)
                                 }
                             },
                         )
