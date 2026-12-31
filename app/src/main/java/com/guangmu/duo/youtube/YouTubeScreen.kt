@@ -984,8 +984,9 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
     val pageBackdrop = rememberCouiBackdrop()
     val activeBackdrop = if (Build.VERSION.SDK_INT >= 34) pageBackdrop else null
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().couiBackdrop(pageBackdrop)) {
-            com.itos.coui.layout.Scaffold(
+        // 顶栏直接采样 Scaffold 自动录制的正文背景源；页面背景源改挂到分页内容自身，
+        // 供分段选择器与底部悬浮栏作为兄弟节点安全采样，避免嵌套整页源导致顶栏采样失效。
+        com.itos.coui.layout.Scaffold(
                 containerColor = colors.background,
                 topBar = {
                     TopAppBar(
@@ -1024,7 +1025,9 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                 Box(Modifier.fillMaxSize().padding(bottom = bottomInset)) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize()
+                            .couiBackdrop(pageBackdrop)
+                            .background(colors.background),
                         key = { it },
                     ) { page ->
                         if (page == 0) {
@@ -1060,12 +1063,11 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                             )
                         }
                     }
-                    // 分段切换固定在顶栏下方，使用页面底色隔开下方列表。
+                    // 分段切换悬浮在列表上方，直接采样分页背景源，使用 COUI 原生模糊材质。
                     Box(
                         modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
                             .padding(top = topInset)
-                            .height(headerHeight)
-                            .background(colors.background),
+                            .height(headerHeight),
                         contentAlignment = Alignment.Center,
                     ) {
                         if (Build.VERSION.SDK_INT >= 34) {
@@ -1074,6 +1076,7 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 labels = labels,
                                 selectedIndex = pagerState.currentPage.coerceIn(0, labels.lastIndex),
                                 onSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                                backdrop = activeBackdrop,
                             )
                         } else {
                             Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1092,7 +1095,6 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                     }
                 }
             }
-        }
         // 底部操作区悬浮在页面内容之上而不是占用 Scaffold.bottomBar，避免底部预留区域挡住列表。
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
             if (currentPage == 0) {
