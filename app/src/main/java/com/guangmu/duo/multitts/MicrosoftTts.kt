@@ -21,7 +21,6 @@ object MicrosoftTts {
             "Microsoft.CognitiveServices.Speech.core",
             "Microsoft.CognitiveServices.Speech.java.bindings",
             "omp",
-            "onnxruntime",
             "Microsoft.CognitiveServices.Speech.extension.audio.sys",
             "Microsoft.CognitiveServices.Speech.extension.telemetry",
             "Microsoft.CognitiveServices.Speech.extension.onnxruntime",

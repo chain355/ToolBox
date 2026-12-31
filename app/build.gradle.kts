@@ -15,8 +15,8 @@ android {
         applicationId = "com.guangmu.duo"
         minSdk = 31
         targetSdk = 37
-        versionCode = 42
-        versionName = "1.7.12"
+        versionCode = 43
+        versionName = "1.8.0"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -78,8 +78,6 @@ dependencies {
     implementation(files("libs/mtts-sdk-nodesugar.jar"))
     implementation("com.google.guava:guava:33.3.1-android")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     // 免 Root 借助 Shizuku（ADB shell）访问 /sdcard/Android/data 与 Android/obb
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")

@@ -1,13 +1,13 @@
 # 青柴工具箱（GuangMu / ToolBox）
 
-青柴工具箱（应用包名 `com.guangmu.duo`）是一款面向日常办公、文件整理与离线语音场景的 Android 原生工具箱。项目使用 Kotlin + Jetpack Compose + COUI 17.0.3 构建，采用单 Activity 架构，最低支持 Android 12（API 31），当前版本 `1.7.12`。
+青柴工具箱（应用包名 `com.guangmu.duo`）是一款面向日常办公、文件整理与离线语音场景的 Android 原生工具箱。项目使用 Kotlin + Jetpack Compose + COUI 17.0.3 构建，采用单 Activity 架构，最低支持 Android 12（API 31），当前版本 `1.8.0`。
 
 ## 功能概览
 
 - **MultiTTS 离线朗读**：支持导入微软离线语音包，提供角色朗读规则、背景音乐、系统 TTS 引擎接入，可供第三方应用调用。
 - **文件查重**：扫描本地重复文件，支持独立白名单管理、主题色筛选按钮、扫描开关状态持久化；开启“扫描指定文件夹”但未选择路径时自动回退全盘扫描；可借助 Shizuku（免 Root）将 `/sdcard/Android/data` 纳入扫描与文件操作。
 - **大文件清理**：与查重复用扫描能力，按文件大小从高到低排序，支持 1 MB～500 MB 阈值下拉筛选、独立白名单，以及“添加此文件 / 添加此文件所属文件夹”快捷入白名单；批量写入白名单时显示加载弹窗。
-- **YouTube 下载**：基于 yt-dlp 的离线/在线下载与下载记录管理；记录页封面位于标题左侧并中线对齐，选择模式悬浮操作栏不遮挡列表。
+- **YouTube 下载（独立可选模块）**：主 APK 不再内置 Python/FFmpeg/yt-dlp 大包，首次使用或可在「设置 → 功能模块」按需下载模块（约 50 MB）到应用私有目录；支持离线/在线下载与下载记录管理，记录页封面位于标题左侧并中线对齐，选择模式悬浮操作栏不遮挡列表。
 - **局域网抓包**：通过系统 VPN 服务进行局域网诊断抓包并导出 PCAP。
 - **NFC 墨水屏画框**：编辑内容并通过 NFC 写入兼容的墨水屏设备。
 - **LED 设备工具**：局域网发现与协议控制。
@@ -35,8 +35,8 @@ app/
 ├── proguard-rules.pro            # R8 规则（保留 JNI、微软 TTS、COUI 反射成员）
 └── src/main/
     ├── java/                     # Kotlin / Java 源码
-    ├── jniLibs/arm64-v8a/        # 离线 TTS 与 ONNX 原生库
-    ├── assets/                   # yt-dlp 等离线资源
+    ├── jniLibs/arm64-v8a/        # 离线 TTS 原生库与 YouTube 微型启动器
+    ├── assets/                   # 模板等轻量资源
     └── res/                      # 图标与主题资源
 .github/workflows/release.yml     # GitHub Actions：R8 release 构建、签名与产物上传
 ```
@@ -85,7 +85,7 @@ export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
 - 本项目源码采用 [MIT License](LICENSE)。
 - `app/libs/mtts-sdk-nodesugar.jar`、`app/libs/lzo-core-1.0.6.jar` 以及 `app/src/main/jniLibs/` 中的原生库为项目集成所需的第三方二进制组件，其版权与许可归各自权利人所有，不在 MIT License 覆盖范围内。
-- `app/src/main/assets/yt-dlp.zip` 来自 yt-dlp 项目，遵循其对应许可。
+- YouTube 下载模块（Python 运行时、FFmpeg、yt-dlp）通过 GitHub Releases 按需分发，相关组件遵循各自许可。
 - COUI 组件库来自 [ItosEO/COUI-Kit](https://github.com/ItosEO/COUI-Kit)，遵循其对应许可。
 
 请在分发或商用前自行确认上述第三方组件的许可条款。

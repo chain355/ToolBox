@@ -2,10 +2,6 @@ package com.guangmu.duo.youtube
 
 import android.content.Context
 import com.guangmu.duo.LogBus
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLException
-import com.yausername.youtubedl_android.YoutubeDLRequest
 import org.json.JSONObject
 import java.io.File
 import kotlin.math.roundToInt
@@ -87,57 +83,16 @@ sealed interface YtParseResult {
 }
 
 object YouTubeEngine {
-    private const val BUNDLED_YTDLP_SIZE = 3080686L
-    @Volatile private var initialized = false
-    private val initLock = Any()
-
     fun ensureInit(context: Context) {
-        if (initialized) return
-        synchronized(initLock) {
-            if (initialized) return
-            val app = context.applicationContext
-            YoutubeDL.getInstance().init(app)
-            FFmpeg.getInstance().init(app)
-            installBundledYtDlp(app)
-            initialized = true
-        }
+        YouTubeRuntime.ensureInstalled(context)
     }
 
-    /**
-     * youtubedl-android 初始化时只在目标文件不存在时复制内置的旧版 yt-dlp（2025.11）。
-     * YouTube 已多次变更播放器接口，旧版会导致 Requested format is not available，
-     * 因此每次初始化后用 assets 中的官方新版覆盖，并保留可执行权限。
-     */
-    private fun installBundledYtDlp(app: Context) {
-        val dir = File(app.noBackupFilesDir, "youtubedl-android/yt-dlp")
-        val target = File(dir, "yt-dlp")
-        try {
-            // zip 资源在 APK 中会被压缩，openFd() 会抛 “can not be opened as a file descriptor”，
-            // 因此直接按流复制，并用打包时固定的新版大小判断是否已部署。
-            if (target.exists() && target.length() == BUNDLED_YTDLP_SIZE) {
-                target.setExecutable(true, false)
-                return
-            }
-            if (!dir.exists()) dir.mkdirs()
-            val tmp = File(dir, "yt-dlp.tmp")
-            app.assets.open("yt-dlp.zip").use { input ->
-                tmp.outputStream().use { output -> input.copyTo(output) }
-            }
-            if (target.exists()) target.delete()
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
-            target.setExecutable(true, false)
-            LogBus.i("YT", "已更新内置 yt-dlp：${target.length()} 字节")
-        } catch (t: Throwable) {
-            LogBus.w("YT", "更新内置 yt-dlp 失败，继续使用原版本：${t.message}")
-        }
-    }
-
-    private fun cookieArgs(context: Context, request: YoutubeDLRequest) {
+    private fun cookieArgs(context: Context, args: MutableList<String>) {
         val f = YouTubeCookies.file(context)
-        if (f.exists() && f.length() > 64) request.addOption("--cookies", f.absolutePath)
+        if (f.exists() && f.length() > 64) {
+            args.add("--cookies")
+            args.add(f.absolutePath)
+        }
     }
 
     fun isPlaylistUrl(url: String): Boolean {
@@ -154,22 +109,26 @@ object YouTubeEngine {
         ensureInit(context)
         val cleanUrl = url.trim()
         val playlist = isPlaylistUrl(cleanUrl)
-        val req = YoutubeDLRequest(cleanUrl)
-        req.addOption("--dump-single-json")
-        req.addOption("--skip-download")
-        req.addOption("--no-warnings")
-        req.addOption("--socket-timeout", "20")
+        val args = mutableListOf<String>()
+        args.add("--dump-single-json")
+        args.add("--skip-download")
+        args.add("--no-warnings")
+        args.add("--socket-timeout")
+        args.add("20")
         if (playlist) {
-            req.addOption("--flat-playlist")
-            req.addOption("--ignore-errors")
-            req.addOption("--playlist-end", "200")
+            args.add("--flat-playlist")
+            args.add("--ignore-errors")
+            args.add("--playlist-end")
+            args.add("200")
         } else {
-            req.addOption("--no-playlist")
-            req.addOption("--retries", "2")
+            args.add("--no-playlist")
+            args.add("--retries")
+            args.add("2")
         }
-        cookieArgs(context, req)
+        cookieArgs(context, args)
+        args.add(cleanUrl)
         val recent = java.util.ArrayDeque<String>()
-        val resp = YoutubeDL.getInstance().execute(req, processId) { p, _, line ->
+        val resp = YouTubeRuntime.run(context, processId, args) { _, line ->
             if (line.isNotBlank()) {
                 if (recent.size >= 12) recent.removeFirst()
                 recent.addLast(line.take(300))
@@ -177,7 +136,7 @@ object YouTubeEngine {
             }
         }
         if (resp.exitCode != 0) {
-            val detail = resp.err.ifBlank { recent.lastOrNull().orEmpty() }.ifBlank { "解析失败（退出码 ${resp.exitCode}）" }
+            val detail = resp.err.trim().ifBlank { recent.lastOrNull().orEmpty() }.ifBlank { "解析失败（退出码 ${resp.exitCode}）" }
             LogBus.w("YT", "解析失败：$detail")
             throw IllegalStateException(detail)
         }
@@ -312,20 +271,24 @@ object YouTubeEngine {
         val selectors = (listOf(selector) + fallbackSelectors).map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         var lastError = "下载失败"
         for ((attempt, sel) in selectors.withIndex()) {
-            val req = YoutubeDLRequest(url.trim())
-            req.addOption("-f", sel)
-            req.addOption("-P", outDir.absolutePath)
-            req.addOption("-o", "$outputPrefix.%(ext)s")
-            req.addOption("--no-playlist")
-            req.addOption("--newline")
-            req.addOption("--no-warnings")
-            req.addOption("--no-part")
-            req.addOption("--socket-timeout", "20")
-            req.addOption("--retries", "2")
-            if (!mergeOutput.isNullOrBlank()) req.addOption("--merge-output-format", mergeOutput)
-            cookieArgs(context, req)
+            val args = mutableListOf<String>()
+            args.add("-f"); args.add(sel)
+            args.add("-P"); args.add(outDir.absolutePath)
+            args.add("-o"); args.add("$outputPrefix.%(ext)s")
+            args.add("--no-playlist")
+            args.add("--newline")
+            args.add("--no-warnings")
+            args.add("--no-part")
+            args.add("--socket-timeout"); args.add("20")
+            args.add("--retries"); args.add("2")
+            if (!mergeOutput.isNullOrBlank()) {
+                args.add("--merge-output-format")
+                args.add(mergeOutput)
+            }
+            cookieArgs(context, args)
+            args.add(url.trim())
             val recent = java.util.ArrayDeque<String>()
-            val resp = YoutubeDL.getInstance().execute(req, "${processId}_$attempt") { p, _, line ->
+            val resp = YouTubeRuntime.run(context, "${processId}_$attempt", args) { p, line ->
                 val msg = line.substringBefore('\r')
                 if (msg.isNotBlank()) {
                     if (recent.size >= 12) recent.removeFirst()
@@ -342,7 +305,7 @@ object YouTubeEngine {
                 }.orEmpty()
                 if (matched.isNotEmpty()) return matched
             } else {
-                lastError = resp.err.ifBlank { recent.lastOrNull().orEmpty() }.ifBlank { "下载失败（退出码 ${resp.exitCode}）" }
+                lastError = resp.err.trim().ifBlank { recent.lastOrNull().orEmpty() }.ifBlank { "下载失败（退出码 ${resp.exitCode}）" }
                 LogBus.w("YT", "下载失败（$sel）：$lastError")
             }
         }

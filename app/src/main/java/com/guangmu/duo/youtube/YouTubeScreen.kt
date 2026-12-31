@@ -189,6 +189,11 @@ private val YtRefreshIcon: ImageVector by lazy {
 @Composable
 fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = null) {
     val context = LocalContext.current
+    var moduleReady by remember { mutableStateOf(YouTubeModule.isInstalled(context)) }
+    if (!moduleReady) {
+        YouTubeModuleGate(onBack = onBack, onInstalled = { moduleReady = true })
+        return
+    }
     val scope = rememberCoroutineScope()
     val colors = CouiPageDefaults.themeColors()
     val mainHandler = remember { Handler(Looper.getMainLooper()) }

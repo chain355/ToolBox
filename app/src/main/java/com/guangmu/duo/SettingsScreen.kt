@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,6 +30,7 @@ import com.guangmu.duo.ui.LargeTitlePage
 import com.guangmu.duo.ui.RowSummary
 import com.guangmu.duo.ui.RowTitle
 import com.guangmu.duo.ui.VSpace
+import com.guangmu.duo.youtube.YouTubeModule
 import com.itos.coui.dialog.CouiDialogAction
 import com.itos.coui.dialog.CouiDialogActionStyle
 import com.itos.coui.dialog.CouiDialogDefaults
@@ -55,6 +58,9 @@ fun SettingsScreen() {
     var busyText by remember { mutableStateOf("") }
     var backupMsg by remember { mutableStateOf("") }
     var pendingImport by remember { mutableStateOf<Uri?>(null) }
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
+    var ytModuleInstalled by remember { mutableStateOf(YouTubeModule.isInstalled(context)) }
+    var ytModuleDialog by remember { mutableStateOf(false) }
 
     fun startExport() {
         if (busy) return
@@ -106,6 +112,29 @@ fun SettingsScreen() {
                 Divider()
                 SwitchRow("高对比度模式", AppSettings.highContrast) { AppSettings.applyHighContrast(it) }
             }
+        }
+
+        VSpace(4)
+        Group(
+            title = "功能模块",
+            footer = "YouTube 下载器改为独立可选模块：主 APK 不再内置 Python、FFmpeg 与 yt-dlp，需要时按需下载安装（${YouTubeModule.APPROX_SIZE_TEXT}）。卸载模块不会删除已下载的视频与下载记录。",
+            colors = colors,
+        ) {
+            Item(
+                title = { RowTitle("YouTube 下载模块") },
+                summary = {
+                    RowSummary(
+                        if (ytModuleInstalled) "已安装 · 点击管理或卸载模块"
+                        else "未安装 · 下载并安装后可使用 YouTube 视频下载（${YouTubeModule.APPROX_SIZE_TEXT}）"
+                    )
+                },
+                onClick = {
+                    if (!busy) {
+                        ytModuleInstalled = YouTubeModule.isInstalled(context)
+                        ytModuleDialog = true
+                    }
+                },
+            )
         }
 
         VSpace(4)
@@ -166,6 +195,52 @@ fun SettingsScreen() {
             }
         }, style = CouiDialogActionStyle.Primary),
         dismissAction = CouiDialogAction("取消", { pendingImport = null }),
+        material = material,
+        backdrop = backdrop,
+    )
+
+    Dialog(
+        visible = ytModuleDialog,
+        onDismissRequest = { ytModuleDialog = false },
+        title = if (ytModuleInstalled) "卸载 YouTube 下载模块" else "下载 YouTube 下载模块",
+        message = if (ytModuleInstalled) {
+            "卸载后再次使用 YouTube 视频下载需重新下载模块（${YouTubeModule.APPROX_SIZE_TEXT}），已下载的视频和记录不受影响。"
+        } else {
+            "将从 GitHub 下载独立模块（${YouTubeModule.APPROX_SIZE_TEXT}），包含 Python 运行时、FFmpeg 与 yt-dlp，安装后可离线使用 YouTube 视频解析与下载。"
+        },
+        confirmAction = CouiDialogAction(if (ytModuleInstalled) "卸载" else "下载并安装", {
+            ytModuleDialog = false
+            if (ytModuleInstalled) {
+                busy = true; busyText = "正在卸载 YouTube 模块…"
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { runCatching { YouTubeModule.uninstall(context) } }
+                    busy = false
+                    ytModuleInstalled = YouTubeModule.isInstalled(context)
+                    result.fold(
+                        onSuccess = { Toast.makeText(context, "已卸载 YouTube 下载模块", Toast.LENGTH_SHORT).show() },
+                        onFailure = { Toast.makeText(context, "卸载失败：${it.message ?: "未知错误"}", Toast.LENGTH_LONG).show() },
+                    )
+                }
+            } else {
+                busy = true; busyText = "正在连接模块下载地址…"
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            YouTubeModule.downloadAndInstall(context) { p, m ->
+                                mainHandler.post { busyText = "$m（$p%）" }
+                            }
+                        }
+                    }
+                    busy = false
+                    ytModuleInstalled = YouTubeModule.isInstalled(context)
+                    result.fold(
+                        onSuccess = { Toast.makeText(context, "YouTube 下载模块安装完成", Toast.LENGTH_LONG).show() },
+                        onFailure = { Toast.makeText(context, "模块下载失败：${it.message ?: "未知错误"}", Toast.LENGTH_LONG).show() },
+                    )
+                }
+            }
+        }, style = CouiDialogActionStyle.Primary),
+        dismissAction = CouiDialogAction("取消", { ytModuleDialog = false }),
         material = material,
         backdrop = backdrop,
     )
