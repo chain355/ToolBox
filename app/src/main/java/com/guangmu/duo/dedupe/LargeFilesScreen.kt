@@ -122,11 +122,13 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     val selected = remember { mutableStateMapOf<String, Boolean>() }
     var scanning by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("准备扫描…") }
-    var folderOnly by remember { mutableStateOf(true) }
+    var folderOnly by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LARGE_FOLDER_ONLY, true)) }
     var treeUri by remember {
         mutableStateOf(prefs.getString(Prefs.KEY_LARGE_SCAN_TREE, null)?.let { runCatching { Uri.parse(it) }.getOrNull() })
     }
-    var includeAndroidData by remember { mutableStateOf(false) }
+    var includeAndroidData by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_LARGE_INCLUDE_ANDROID_DATA, false)) }
+    var whitelistBusyMessage by remember { mutableStateOf<String?>(null) }
+    val verifyBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     var thresholdMb by remember { mutableStateOf(prefs.getInt(Prefs.KEY_LARGE_THRESHOLD_MB, 50).takeIf { it in LARGE_FILE_THRESHOLD_OPTIONS_MB } ?: 50) }
     var thresholdExpanded by remember { mutableStateOf(false) }
     val thresholdAnchor = rememberCouiMenuAnchor()
@@ -143,7 +145,12 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     val dialogMaterial = if (CouiDialogDefaults.isMaterialSupported() && dialogBackdrop != null)
         CouiDialogDefaults.material(CouiTheme.isDark) else null
     LaunchedEffect(renameTarget) { if (renameTarget != null) lastRenameTarget = renameTarget }
-    LaunchedEffect(ShizukuAccess.serviceReady) { if (ShizukuAccess.serviceReady) includeAndroidData = true }
+    LaunchedEffect(ShizukuAccess.serviceReady) {
+        if (ShizukuAccess.serviceReady && !prefs.contains(Prefs.KEY_LARGE_INCLUDE_ANDROID_DATA)) {
+            includeAndroidData = true
+            prefs.edit().putBoolean(Prefs.KEY_LARGE_INCLUDE_ANDROID_DATA, true).apply()
+        }
+    }
     LaunchedEffect(Unit) {
         allFiles.clear(); files.clear(); selected.clear(); scanning = false; summary = ""; scanned = false; showResults = false
     }
@@ -185,14 +192,20 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     }
 
     suspend fun verifyExternalChanges() {
-        if (scanning) return
-        val snapshot = files.toList()
-        if (snapshot.isEmpty()) return
-        val missing = snapshot.filter { f -> !runCatching { DedupeScanner.exists(context, f) }.getOrDefault(true) }
-        if (missing.isNotEmpty()) {
-            val keys = missing.map { it.key }.toSet()
-            removeFiles(keys)
-            toast("检测到 ${missing.size} 个文件已被其他应用删除或移动，已更新结果")
+        if (scanning || !verifyBusy.compareAndSet(false, true)) return
+        try {
+            val snapshot = files.toList()
+            if (snapshot.isEmpty()) return
+            val missing = withContext(Dispatchers.IO) {
+                snapshot.filter { f -> !runCatching { DedupeScanner.exists(context, f) }.getOrDefault(true) }
+            }
+            if (missing.isNotEmpty()) {
+                val keys = missing.map { it.key }.toSet()
+                removeFiles(keys)
+                toast("检测到 ${missing.size} 个文件已被其他应用删除或移动，已更新结果")
+            }
+        } finally {
+            verifyBusy.set(false)
         }
     }
 
@@ -230,7 +243,9 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
 
     fun startScan() {
         if (scanning) return
-        if (!folderOnly && Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+        // 开启“扫描指定文件夹”但尚未选择路径时，按关闭该开关的方案执行全盘扫描。
+        val useFolder = folderOnly && treeUri != null
+        if (!useFolder && Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             toast("请允许“所有文件访问”后再开始全盘扫描", true)
             runCatching {
                 context.startActivity(Intent(
@@ -238,11 +253,6 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                     Uri.parse("package:${context.packageName}"),
                 ))
             }
-            return
-        }
-        if (folderOnly && treeUri == null) {
-            toast("请先选择要扫描的文件夹")
-            treeLauncher.launch(null)
             return
         }
         scope.launch {
@@ -257,7 +267,7 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
             val res = runCatching {
                 DedupeScanner.collectFiles(
                     context,
-                    if (folderOnly) treeUri else null,
+                    if (useFolder) treeUri else null,
                     includeAndroidData && ShizukuAccess.serviceReady,
                     { progress = it },
                 )
@@ -382,26 +392,53 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     }
 
     fun addWhitelistFiles() {
+        if (whitelistBusyMessage != null) return
         val targets = selectedFiles()
         if (targets.isEmpty()) { toast("请先勾选要加入白名单的文件"); return }
-        val added = runCatching { LargeFileWhitelist.addPaths(context, targets.map { it.path }) }.getOrDefault(0)
-        removeFiles(targets.map { it.key }.toSet())
-        toast("已将 ${targets.size} 个文件加入大文件白名单")
-        LogBus.d("LargeFiles", "添加文件白名单 $added 条，剩余 ${files.size} 个")
+        val paths = targets.map { it.path }
+        val keys = targets.map { it.key }.toSet()
+        scope.launch {
+            whitelistBusyMessage = "正在将 ${targets.size} 个文件加入白名单…"
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    runCatching { LargeFileWhitelist.addPaths(context, paths) }.getOrDefault(0)
+                }
+                removeFiles(keys)
+                toast("已将 ${targets.size} 个文件加入大文件白名单")
+                LogBus.d("LargeFiles", "添加文件白名单 $added 条，剩余 ${files.size} 个")
+            } finally {
+                whitelistBusyMessage = null
+            }
+        }
     }
 
     fun addWhitelistFolder() {
+        if (whitelistBusyMessage != null) return
         val targets = selectedFiles()
         if (targets.isEmpty()) { toast("请先勾选文件"); return }
+        val targetKeys = targets.map { it.key }.toSet()
         val folders = targets.map { it.path.substringBeforeLast('/', "") }.filter { it.isNotBlank() }.toSet()
         val candidates = allFiles.filter { f ->
-            f.key in targets.map { it.key }.toSet() || folders.any { folder -> f.path.startsWith("$folder/") }
+            f.key in targetKeys || folders.any { folder -> f.path.startsWith("$folder/") }
         }
         if (candidates.isEmpty()) { toast("未找到所属文件夹内的文件"); return }
-        val added = runCatching { LargeFileWhitelist.addPaths(context, candidates.map { it.path }) }.getOrDefault(0)
-        removeFiles(candidates.map { it.key }.toSet())
-        toast("已将所属文件夹内的 ${candidates.size} 个文件加入大文件白名单")
-        LogBus.d("LargeFiles", "添加文件夹白名单 $added 条，剩余 ${files.size} 个")
+        val paths = candidates.map { it.path }
+        val keys = candidates.map { it.key }.toSet()
+        val count = candidates.size
+        scope.launch {
+            // 文件夹可能包含数千个文件，写入白名单放到 IO 线程并展示加载弹窗，避免主线程卡顿。
+            whitelistBusyMessage = "正在将所属文件夹内的 $count 个文件加入白名单…"
+            try {
+                val added = withContext(Dispatchers.IO) {
+                    runCatching { LargeFileWhitelist.addPaths(context, paths) }.getOrDefault(0)
+                }
+                removeFiles(keys)
+                toast("已将所属文件夹内的 $count 个文件加入大文件白名单")
+                LogBus.d("LargeFiles", "添加文件夹白名单 $added 条，剩余 ${files.size} 个")
+            } finally {
+                whitelistBusyMessage = null
+            }
+        }
     }
 
     fun performRename() {
@@ -467,7 +504,10 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    LoadingOverlay(visible = scanning, message = progress)
+    LoadingOverlay(
+        visible = scanning || whitelistBusyMessage != null,
+        message = whitelistBusyMessage ?: progress,
+    )
 
     if (showResults) {
         LargeFilesResultsPage(
@@ -515,7 +555,10 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
         ) {
             VSpace(6)
             Group(title = "扫描范围", colors = colors) {
-                SwitchRow("扫描指定文件夹", folderOnly) { folderOnly = it }
+                SwitchRow("扫描指定文件夹", folderOnly) {
+                    folderOnly = it
+                    prefs.edit().putBoolean(Prefs.KEY_LARGE_FOLDER_ONLY, it).apply()
+                }
                 if (folderOnly) {
                     Divider()
                     Item(
@@ -566,7 +609,10 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                 AndroidDataAccessRow()
                 if (ShizukuAccess.serviceReady) {
                     Divider()
-                    SwitchRow("包含 Android/data", includeAndroidData) { includeAndroidData = it }
+                    SwitchRow("包含 Android/data", includeAndroidData) {
+                        includeAndroidData = it
+                        prefs.edit().putBoolean(Prefs.KEY_LARGE_INCLUDE_ANDROID_DATA, it).apply()
+                    }
                 }
             }
             if (summary.isNotEmpty()) {

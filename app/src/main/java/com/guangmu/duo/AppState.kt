@@ -28,8 +28,12 @@ object Prefs {
     const val KEY_THEME_MODE = "theme_mode"          // system / light / dark
     const val KEY_HIGH_CONTRAST = "high_contrast"    // true = 纯黑背景 + 灰色卡片
     const val KEY_SCAN_TREE = "dedupe_tree_uri"
+    const val KEY_SCAN_FOLDER_ONLY = "dedupe_folder_only"
+    const val KEY_SCAN_INCLUDE_ANDROID_DATA = "dedupe_include_android_data"
     const val KEY_SCAN_WHITELIST = "dedupe_whitelist"
     const val KEY_LARGE_WHITELIST = "large_file_whitelist"
+    const val KEY_LARGE_FOLDER_ONLY = "large_file_folder_only"
+    const val KEY_LARGE_INCLUDE_ANDROID_DATA = "large_file_include_android_data"
     const val KEY_LARGE_THRESHOLD_MB = "large_file_threshold_mb"
     const val KEY_LARGE_SCAN_TREE = "large_file_tree_uri"
     const val KEY_YT_RECORDS = "yt_download_records"

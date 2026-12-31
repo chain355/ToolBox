@@ -132,13 +132,17 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     val selected = remember { mutableStateMapOf<String, Boolean>() }
     var scanning by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("准备扫描…") }
-    var folderOnly by remember { mutableStateOf(true) }
+    var folderOnly by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SCAN_FOLDER_ONLY, true)) }
     var treeUri by remember { mutableStateOf(prefs.getString(Prefs.KEY_SCAN_TREE, null)?.let { runCatching { Uri.parse(it) }.getOrNull() }) }
     var summary by remember { mutableStateOf("") }
-    var includeAndroidData by remember { mutableStateOf(false) }
+    var includeAndroidData by remember { mutableStateOf(prefs.getBoolean(Prefs.KEY_SCAN_INCLUDE_ANDROID_DATA, false)) }
     var scanned by remember { mutableStateOf(false) }
+    val verifyBusy = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
     LaunchedEffect(ShizukuAccess.serviceReady) {
-        if (ShizukuAccess.serviceReady) includeAndroidData = true
+        if (ShizukuAccess.serviceReady && !prefs.contains(Prefs.KEY_SCAN_INCLUDE_ANDROID_DATA)) {
+            includeAndroidData = true
+            prefs.edit().putBoolean(Prefs.KEY_SCAN_INCLUDE_ANDROID_DATA, true).apply()
+        }
     }
     var showResults by remember { mutableStateOf(false) }
     var pendingOp by remember { mutableStateOf<String?>(null) }
@@ -188,15 +192,21 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
     }
 
     suspend fun verifyExternalChanges() {
-        if (scanning) return
-        val snapshot = groups.flatMap { it.files }
-        if (snapshot.isEmpty()) return
-        val missing = snapshot.filter { f -> !runCatching { DedupeScanner.exists(context, f) }.getOrDefault(true) }
-        if (missing.isNotEmpty()) {
-            val keys = missing.map { it.key }.toSet()
-            removeFiles(keys)
-            recomputeSummary()
-            toast("检测到 ${missing.size} 个文件已被其他应用删除或移动，已更新结果")
+        if (scanning || !verifyBusy.compareAndSet(false, true)) return
+        try {
+            val snapshot = groups.flatMap { it.files }
+            if (snapshot.isEmpty()) return
+            val missing = withContext(Dispatchers.IO) {
+                snapshot.filter { f -> !runCatching { DedupeScanner.exists(context, f) }.getOrDefault(true) }
+            }
+            if (missing.isNotEmpty()) {
+                val keys = missing.map { it.key }.toSet()
+                removeFiles(keys)
+                recomputeSummary()
+                toast("检测到 ${missing.size} 个文件已被其他应用删除或移动，已更新结果")
+            }
+        } finally {
+            verifyBusy.set(false)
         }
     }
 
@@ -242,7 +252,9 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
 
     fun startScan() {
         if (scanning) return
-        if (!folderOnly && Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
+        // 开启“扫描指定文件夹”但尚未选择路径时，按关闭该开关的方案执行全盘扫描。
+        val useFolder = folderOnly && treeUri != null
+        if (!useFolder && Build.VERSION.SDK_INT >= 30 && !android.os.Environment.isExternalStorageManager()) {
             toast("请允许“所有文件访问”后再开始全盘扫描", true)
             runCatching {
                 context.startActivity(Intent(
@@ -250,11 +262,6 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                     Uri.parse("package:${context.packageName}"),
                 ))
             }
-            return
-        }
-        if (folderOnly && treeUri == null) {
-            toast("请先选择要扫描的文件夹")
-            treeLauncher.launch(null)
             return
         }
         scope.launch {
@@ -268,7 +275,7 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
             showResults = false
             groups.clear(); selected.clear()
             val res = runCatching {
-                DedupeScanner.scanWithContext(context, if (folderOnly) treeUri else null, { progress = it }, useAndroidData || (includeAndroidData && ShizukuAccess.serviceReady))
+                DedupeScanner.scanWithContext(context, if (useFolder) treeUri else null, { progress = it }, useAndroidData || (includeAndroidData && ShizukuAccess.serviceReady))
             }
             scanning = false
             scanned = true
@@ -515,7 +522,10 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
         ) {
             VSpace(6)
             Group(title = "扫描范围", colors = colors) {
-                SwitchRow("扫描指定文件夹", folderOnly) { folderOnly = it }
+                SwitchRow("扫描指定文件夹", folderOnly) {
+                    folderOnly = it
+                    prefs.edit().putBoolean(Prefs.KEY_SCAN_FOLDER_ONLY, it).apply()
+                }
                 if (folderOnly) {
                     Divider()
                     Item(
@@ -533,7 +543,10 @@ fun DedupeScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
                 AndroidDataAccessRow()
                 if (ShizukuAccess.serviceReady) {
                     Divider()
-                    SwitchRow("包含 Android/data", includeAndroidData) { includeAndroidData = it }
+                    SwitchRow("包含 Android/data", includeAndroidData) {
+                        includeAndroidData = it
+                        prefs.edit().putBoolean(Prefs.KEY_SCAN_INCLUDE_ANDROID_DATA, it).apply()
+                    }
                 }
             }
             if (summary.isNotEmpty()) {
