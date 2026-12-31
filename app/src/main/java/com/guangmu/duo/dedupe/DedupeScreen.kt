@@ -618,16 +618,15 @@ private fun DedupeResultsPage(
             }
         },
         bottomOverlay = { buttonBackdrop ->
-            val fallbackBackdrop = rememberCouiBackdrop()
-            val toolbarBackdrop = buttonBackdrop ?: fallbackBackdrop
-            // 悬浮在列表上方，不放入 Scaffold.bottomBar，避免底部预留区域形成遮罩挡住列表。
-            if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+            // 悬浮在列表上方，不放入 Scaffold.bottomBar，操作栏背后保持透明；
+            // 直接使用页面列表录制的背景源，避免构造未挂载的采样源导致异常。
+            if (Build.VERSION.SDK_INT >= 34 && renderer != null && buttonBackdrop != null) {
                 FloatingToolbar(
                     modifier = if (selectedCount > 0) Modifier else Modifier.height(0.dp),
                     items = toolbarItems,
                     onItemClick = onAction,
                     visible = selectedCount > 0,
-                    backdrop = toolbarBackdrop,
+                    backdrop = buttonBackdrop,
                     renderer = renderer,
                 )
             } else if (selectedCount > 0) {

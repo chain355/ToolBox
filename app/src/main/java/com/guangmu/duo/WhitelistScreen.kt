@@ -204,6 +204,7 @@ fun WhitelistScreen(onBack: () -> Unit, kind: WhitelistKind = WhitelistKind.Dedu
                                 )
                             }
                         },
+                        useCouiBlur = true,
                         actions = {
                             TopAppBarButtonGroup {
                                 TopAppBarSearchButton(

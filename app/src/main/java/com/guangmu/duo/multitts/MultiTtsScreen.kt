@@ -377,6 +377,7 @@ fun MultiTtsScreen(onBack: () -> Unit) {
                         Icon(imageVector = CouiIcons.Outlined.Back, contentDescription = "返回", modifier = Modifier.size(22.dp))
                     }
                 },
+                useCouiBlur = true,
                 actions = {
                     if (page == MttsPage.Home) {
                         TopAppBarButton(modifier = Modifier.couiMenuAnchor(moreAnchor), onClick = { moreAnchor.open { moreExpanded = true } }) {

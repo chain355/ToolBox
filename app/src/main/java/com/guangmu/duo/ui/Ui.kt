@@ -191,6 +191,7 @@ private fun CouiPageTopBar(
             }
         },
         actions = actions,
+        useCouiBlur = true,
     )
 }
 
@@ -313,6 +314,7 @@ fun PageScaffoldWithFixedHeader(
                         }
                     }
                 },
+                useCouiBlur = true,
             )
         },
     ) { padding ->
@@ -381,6 +383,7 @@ fun LargeTitlePage(
                     colors = com.itos.coui.topappbar.CouiTopAppBarDefaults.colors(
                         titleColor = colors.title, dark = CouiTheme.isDark,
                     ),
+                    useCouiBlur = true,
                 )
             },
         ) { padding ->

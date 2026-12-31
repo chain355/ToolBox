@@ -5,7 +5,6 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +47,7 @@ fun YouTubeLoginScreen(onBack: () -> Unit) {
                         )
                     }
                 },
+                useCouiBlur = true,
                 actions = {
                     TopAppBarButton(
                         onClick = {
@@ -72,7 +72,7 @@ fun YouTubeLoginScreen(onBack: () -> Unit) {
         },
         bottomBar = {
             Box(
-                Modifier.fillMaxWidth().background(colors.background).padding(horizontal = 20.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
                 GText(

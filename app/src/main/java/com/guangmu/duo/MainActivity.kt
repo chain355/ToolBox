@@ -60,6 +60,7 @@ import com.guangmu.duo.youtube.YouTubeLoginScreen
 import com.guangmu.duo.youtube.YouTubeScreen
 import com.itos.coui.menu.ProvideCouiMenuBackdrop
 import com.itos.coui.theme.CouiTheme
+import com.itos.coui.topappbar.ProvideCouiTopAppBarBlur
 import kotlinx.coroutines.flow.collectLatest
 
 class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
@@ -78,9 +79,12 @@ class MainActivity : ComponentActivity(), NfcAdapter.ReaderCallback {
         handleShareIntent(intent)
         setContent {
             GuangTheme {
-                ProvideCouiMenuBackdrop { modifier ->
-                    // 窗口源必须覆盖整屏且有不透明底色，菜单毛玻璃才能稳定采样。
-                    Box(modifier.fillMaxSize().background(CouiTheme.colorScheme.background)) { AppNav() }
+                // 所有页面顶栏统一使用 COUI 渐进模糊（Android 13+），避免各页混用 Compose 模糊。
+                ProvideCouiTopAppBarBlur(useComposeBlur = false) {
+                    ProvideCouiMenuBackdrop { modifier ->
+                        // 窗口源必须覆盖整屏且有不透明底色，菜单毛玻璃才能稳定采样。
+                        Box(modifier.fillMaxSize().background(CouiTheme.colorScheme.background)) { AppNav() }
+                    }
                 }
             }
         }

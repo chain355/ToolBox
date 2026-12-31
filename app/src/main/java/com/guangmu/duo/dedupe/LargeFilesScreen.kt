@@ -691,11 +691,12 @@ private fun LargeFilesResultsPage(
                 Text(text = if (allSelected) "取消全选" else "全选", kind = CouiTextKind.ItemTitle)
             }
         },
-        // 操作栏放在 Scaffold.bottomBar 占位，不覆盖列表条目：所有可见文件行都可正常点选。
-        bottomBar = {
+        // 悬浮在列表上方而不是占用 Scaffold.bottomBar，操作栏背后不再出现底色条；
+        // 只采样列表录制的背景源，操作栏位于源节点之外，避免自采样。
+        bottomOverlay = { buttonBackdrop ->
             Box(Modifier.fillMaxWidth().couiMenuAnchor(whitelistAnchor)) {
                 if (selectedCount > 0) {
-                    if (Build.VERSION.SDK_INT >= 34 && renderer != null) {
+                    if (Build.VERSION.SDK_INT >= 34 && renderer != null && buttonBackdrop != null) {
                         FloatingToolbar(
                             modifier = Modifier.fillMaxWidth(),
                             items = toolbarItems,
@@ -707,6 +708,7 @@ private fun LargeFilesResultsPage(
                                 }
                             },
                             visible = true,
+                            backdrop = buttonBackdrop,
                             renderer = renderer,
                         )
                     } else {
@@ -714,12 +716,12 @@ private fun LargeFilesResultsPage(
                             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            PillButton("分享", { onAction(LargeAction.Share) }, Modifier.weight(1f))
-                            PillButton("复制", { onAction(LargeAction.Copy) }, Modifier.weight(1f))
-                            PillButton("移动", { onAction(LargeAction.Move) }, Modifier.weight(1f))
-                            PillButton("重命名", { onAction(LargeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1)
-                            PillButton("白名单", { whitelistAnchor.open { whitelistMenuExpanded = true } }, Modifier.weight(1f))
-                            PillButton("删除", { onAction(LargeAction.Delete) }, Modifier.weight(1f), primary = true)
+                            PillButton("分享", { onAction(LargeAction.Share) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                            PillButton("复制", { onAction(LargeAction.Copy) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                            PillButton("移动", { onAction(LargeAction.Move) }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                            PillButton("重命名", { onAction(LargeAction.Rename) }, Modifier.weight(1f), enabled = selectedCount == 1, backdrop = buttonBackdrop)
+                            PillButton("白名单", { whitelistAnchor.open { whitelistMenuExpanded = true } }, Modifier.weight(1f), backdrop = buttonBackdrop)
+                            PillButton("删除", { onAction(LargeAction.Delete) }, Modifier.weight(1f), primary = true, backdrop = buttonBackdrop)
                         }
                     }
                 }

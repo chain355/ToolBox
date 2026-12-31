@@ -995,6 +995,7 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 Icon(imageVector = CouiIcons.Outlined.Back, contentDescription = "返回", modifier = Modifier.size(22.dp))
                             }
                         },
+                        useCouiBlur = true,
                         actions = {
                             if (currentPage == 1 && recordSelectMode && records.isNotEmpty()) {
                                 TopAppBarButton(onClick = { toggleSelectAllRecords() }, text = true) {
