@@ -522,7 +522,11 @@ fun LargeFilesScreen(onBack: () -> Unit, onWhitelist: () -> Unit = {}) {
             thresholdMb = thresholdMb,
             onBack = { showResults = false },
             onToggleAll = { toggleSelectAll() },
-            onToggle = { f -> selected[f.key] = !(selected[f.key] ?: false) },
+            onToggle = { f ->
+                val next = !(selected[f.key] ?: false)
+                selected[f.key] = next
+                LogBus.d("LargeFiles", "切换选中 ${f.name}: $next，已选 ${selected.count { it.value }}")
+            },
             onOpen = { f -> openFile(f) },
             onAction = onToolbarAction,
             onWhitelistFile = { addWhitelistFiles() },
@@ -755,8 +759,8 @@ private fun LargeFilesResultsPage(
                 )
             }
         }
-        files.chunked(30).forEachIndexed { ci, chunk ->
-            item(key = "chunk_${chunk.first().key}_${chunk.size}") {
+        files.chunked(8).forEachIndexed { ci, chunk ->
+            item(key = "chunk_${ci}_${chunk.size}_${chunk.first().key.hashCode()}") {
                 Group(
                     title = if (ci == 0) "大文件 · ${files.size} 个" else null,
                     colors = colors,

@@ -15,8 +15,8 @@ android {
         applicationId = "com.guangmu.duo"
         minSdk = 31
         targetSdk = 37
-        versionCode = 41
-        versionName = "1.7.11"
+        versionCode = 42
+        versionName = "1.7.12"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
