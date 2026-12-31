@@ -388,13 +388,19 @@ fun MultiTtsScreen(onBack: () -> Unit) {
             )
         },
     ) { padding ->
+        // 顶栏高度放在滚动内容内部，页面内容才能滚到顶栏后方，供原生渐进模糊采样。
+        val contentTopPadding = padding.calculateTopPadding()
         AnimatedContent(
             targetState = page,
             transitionSpec = { transition },
             label = "mtts-page",
-            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
+            modifier = Modifier.fillMaxSize(),
         ) { current ->
-            Column(Modifier.fillMaxSize().verticalScroll(rememberPageScrollState("mtts:${current.name}")).padding(bottom = 28.dp)) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberPageScrollState("mtts:${current.name}"))
+                    .padding(top = contentTopPadding)
+                    .padding(bottom = 28.dp),
+            ) {
                 when (current) {
                     MttsPage.Home -> MttsHomePage(
                         onOpen = ::openPage, speechTextState = remember { mutableStateOf("欢迎使用 MultiTTS。点击试听，听听当前发音人的效果。") },

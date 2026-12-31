@@ -1014,36 +1014,17 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                     )
                 },
             ) { padding ->
-                Column(
-                    Modifier.fillMaxSize()
-                        .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding()),
-                ) {
-                    val labels = listOf("解析", "下载记录")
-                    if (Build.VERSION.SDK_INT >= 34) {
-                        SegmentedControl(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                            labels = labels,
-                            selectedIndex = pagerState.currentPage.coerceIn(0, labels.lastIndex),
-                            onSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
-                        )
-                    } else {
-                        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            labels.forEachIndexed { i, label ->
-                                Button(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = { scope.launch { pagerState.animateScrollToPage(i) } },
-                                    backdrop = activeBackdrop,
-                                    style = if (pagerState.currentPage == i) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
-                                ) {
-                                    Text(text = label, kind = CouiTextKind.Button)
-                                }
-                            }
-                        }
-                    }
-
+                val topInset = padding.calculateTopPadding()
+                val bottomInset = padding.calculateBottomPadding()
+                val labels = listOf("解析", "下载记录")
+                val headerHeight = if (Build.VERSION.SDK_INT >= 34) 56.dp else 80.dp
+                val pageTopPadding = topInset + headerHeight
+                // 分页列表铺满顶栏后方，顶部留白放进列表 contentPadding，
+                // 内容滚动时才能进入顶栏采样区，COUI 原生渐进模糊才可见。
+                Box(Modifier.fillMaxSize().padding(bottom = bottomInset)) {
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        modifier = Modifier.fillMaxSize(),
                         key = { it },
                     ) { page ->
                         if (page == 0) {
@@ -1056,6 +1037,7 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 tasks = downloadTasks,
                                 downloading = downloading,
                                 colors = colors,
+                                contentTopPadding = pageTopPadding,
                                 onRetryTask = { retryTask(it) },
                                 onParseAgain = { beginParse(url) },
                             )
@@ -1065,6 +1047,7 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 selected = recordSelected,
                                 selectionMode = recordSelectMode,
                                 colors = colors,
+                                contentTopPadding = pageTopPadding,
                                 onToggle = { r ->
                                     if (recordSelectMode) toggleRecordSelection(r.id)
                                     else openRecord(r)
@@ -1075,6 +1058,36 @@ fun YouTubeScreen(onBack: () -> Unit, onLogin: () -> Unit, sharedUrl: String? = 
                                 },
                                 onAction = { action, r -> handleRecordAction(action, listOf(r)) },
                             )
+                        }
+                    }
+                    // 分段切换固定在顶栏下方，使用页面底色隔开下方列表。
+                    Box(
+                        modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                            .padding(top = topInset)
+                            .height(headerHeight)
+                            .background(colors.background),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (Build.VERSION.SDK_INT >= 34) {
+                            SegmentedControl(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                labels = labels,
+                                selectedIndex = pagerState.currentPage.coerceIn(0, labels.lastIndex),
+                                onSelected = { idx -> scope.launch { pagerState.animateScrollToPage(idx) } },
+                            )
+                        } else {
+                            Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                labels.forEachIndexed { i, label ->
+                                    Button(
+                                        modifier = Modifier.weight(1f),
+                                        onClick = { scope.launch { pagerState.animateScrollToPage(i) } },
+                                        backdrop = activeBackdrop,
+                                        style = if (pagerState.currentPage == i) CouiButtonStyle.Primary else CouiButtonStyle.Secondary,
+                                    ) {
+                                        Text(text = label, kind = CouiTextKind.Button)
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1340,12 +1353,13 @@ private fun ParsePage(
     tasks: List<YtDownloadTask>,
     downloading: Boolean,
     colors: com.itos.coui.layout.CouiPageColors,
+    contentTopPadding: androidx.compose.ui.unit.Dp,
     onRetryTask: (YtDownloadTask) -> Unit,
     onParseAgain: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 112.dp),
+        contentPadding = PaddingValues(top = contentTopPadding, bottom = 112.dp),
     ) {
         // 链接输入框位于页面顶部，使用与分段选择器一致的 16dp 屏幕边距（Group 自带 horizontalMargin）。
         item(key = "input") {
@@ -1612,12 +1626,16 @@ private fun RecordsPage(
     selected: Map<String, Boolean>,
     selectionMode: Boolean,
     colors: com.itos.coui.layout.CouiPageColors,
+    contentTopPadding: androidx.compose.ui.unit.Dp,
     onToggle: (YtRecord) -> Unit,
     onLongPress: (YtRecord) -> Unit,
     onAction: (YtRecordAction, YtRecord) -> Unit,
 ) {
     if (records.isEmpty()) {
-        Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxSize().padding(top = contentTopPadding).padding(24.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             GText(
                 text = "暂无下载记录\n在“解析”页解析并下载视频后会显示在这里",
                 size = 14.sp, color = CouiTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
@@ -1627,7 +1645,10 @@ private fun RecordsPage(
     }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = if (selectionMode) 136.dp else 24.dp),
+        contentPadding = PaddingValues(
+            top = contentTopPadding,
+            bottom = if (selectionMode) 136.dp else 24.dp,
+        ),
     ) {
         itemsIndexed(records, key = { _, r -> r.id }) { _, r ->
             Group(colors = colors) {

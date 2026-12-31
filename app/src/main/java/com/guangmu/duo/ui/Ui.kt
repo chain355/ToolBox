@@ -265,9 +265,12 @@ fun PageScaffoldLazy(
             ) { padding ->
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().couiBackdrop(backdrop)
-                        .background(CouiTheme.colorScheme.background)
-                        .padding(top = padding.calculateTopPadding()),
-                    contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 116.dp),
+                        .background(CouiTheme.colorScheme.background),
+                    // 顶栏高度作为 contentPadding 而不是裁剪视口，列表才能滚到顶栏后方供原生模糊采样。
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = padding.calculateBottomPadding() + 116.dp,
+                    ),
                     content = content,
                 )
             }
@@ -282,11 +285,11 @@ fun PageScaffoldLazy(
         ) { padding ->
             // 底栏高度从列表视口中扣除，列表条目不会被底栏压住而丢失点击。
             LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(
+                modifier = Modifier.fillMaxSize().padding(bottom = padding.calculateBottomPadding()),
+                contentPadding = PaddingValues(
                     top = padding.calculateTopPadding(),
-                    bottom = padding.calculateBottomPadding(),
+                    bottom = 28.dp,
                 ),
-                contentPadding = PaddingValues(bottom = 28.dp),
                 content = content,
             )
         }

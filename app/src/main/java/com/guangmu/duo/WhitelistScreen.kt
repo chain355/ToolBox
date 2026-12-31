@@ -2,6 +2,7 @@ package com.guangmu.duo
 
 import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
@@ -11,6 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -219,11 +222,100 @@ fun WhitelistScreen(onBack: () -> Unit, kind: WhitelistKind = WhitelistKind.Dedu
                     )
                 },
             ) { padding ->
-                Column(
-                    Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                        .padding(top = padding.calculateTopPadding())
-                        .padding(bottom = padding.calculateBottomPadding() + 28.dp),
-                ) { if (!loading) content() }
+                if (!loading) {
+                    val rowShape = RoundedCornerShape(24.dp)
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        // 顶部留白放入 contentPadding，让列表滚到顶栏后方，顶栏渐进模糊才有采样内容。
+                        contentPadding = PaddingValues(
+                            top = padding.calculateTopPadding() + 4.dp,
+                            bottom = padding.calculateBottomPadding() + 28.dp,
+                        ),
+                    ) {
+                        item(key = "title") {
+                            Text(
+                                text = "已加入白名单（${items.size}）",
+                                kind = CouiTextKind.GroupTitle,
+                                color = colors.summary,
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(horizontal = 32.dp)
+                                    .padding(top = 8.dp, bottom = 8.dp),
+                            )
+                        }
+                        if (filtered.isEmpty()) {
+                            item(key = "empty") {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                        .clip(rowShape).background(colors.card),
+                                ) {
+                                    Item(
+                                        title = { RowTitle(if (items.isEmpty()) "暂无白名单文件" else "无匹配结果") },
+                                        summary = { RowSummary(if (items.isEmpty()) kind.emptySummary else "换个关键词试试") },
+                                    )
+                                }
+                            }
+                            if (query.isNotBlank() && filtered.isEmpty()) {
+                                item(key = "footer") {
+                                    Text(
+                                        text = "没有匹配“${query.trim()}”的白名单文件",
+                                        kind = CouiTextKind.GroupFooter,
+                                        color = colors.summary,
+                                        modifier = Modifier.fillMaxWidth()
+                                            .padding(horizontal = 32.dp, vertical = 8.dp),
+                                    )
+                                }
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = filtered,
+                                key = { index, path -> "$index:$path" },
+                            ) { i, path ->
+                                val shape = RoundedCornerShape(
+                                    topStart = if (i == 0) 24.dp else 0.dp,
+                                    topEnd = if (i == 0) 24.dp else 0.dp,
+                                    bottomStart = if (i == filtered.lastIndex) 24.dp else 0.dp,
+                                    bottomEnd = if (i == filtered.lastIndex) 24.dp else 0.dp,
+                                )
+                                Column(
+                                    Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                                        .clip(shape).background(colors.card),
+                                ) {
+                                    if (i > 0) Divider()
+                                    Item(
+                                        title = {
+                                            GText(
+                                                text = path.substringAfterLast('/'),
+                                                size = 15.sp, color = CouiTheme.colorScheme.onSurface,
+                                                maxLines = Int.MAX_VALUE,
+                                            )
+                                        },
+                                        summary = {
+                                            GText(
+                                                text = path,
+                                                size = 12.sp, color = CouiTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = Int.MAX_VALUE,
+                                            )
+                                        },
+                                        trailing = {
+                                            IconAction(
+                                                icon = CouiIcons.Outlined.Delete,
+                                                contentDescription = "移出白名单",
+                                                onClick = {
+                                                    scope.launch {
+                                                        withContext(Dispatchers.IO) {
+                                                            runCatching { store.remove(context, path) }
+                                                        }
+                                                        items.remove(path)
+                                                    }
+                                                },
+                                            )
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
         LoadingDialog(visible = loading, message = "正在加载白名单…")
